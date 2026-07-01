@@ -1,0 +1,43 @@
+name: Deploy portfolio server
+
+on:
+  push:
+    branches: [master]
+  workflow_dispatch: {}
+
+concurrency:
+  group: deploy-portfolio
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    runs-on: [self-hosted, deploy]
+    steps:
+      - name: Traer ultimo master al working copy del server
+        env:
+          GIT_SSH_COMMAND: "ssh -o StrictHostKeyChecking=accept-new"
+        run: |
+          set -euo pipefail
+          cd /opt/n8n/portfolio
+          git config --global --add safe.directory /opt/n8n/portfolio
+          git fetch origin master
+          git reset --hard origin/master
+          git log -1 --oneline
+
+      - name: Rebuild + restart
+        run: |
+          set -euo pipefail
+          cd /opt/n8n/portfolio
+          docker compose up -d --build
+
+      - name: Smoke test
+        run: |
+          set -euo pipefail
+          for i in $(seq 1 20); do
+            code=$(curl -s -o /dev/null -w '%{http_code}' https://maxflow.ink/ || true)
+            echo "intento $i: https://maxflow.ink/ -> HTTP $code"
+            [ "$code" = "200" ] && exit 0
+            sleep 3
+          done
+          echo "::error::smoke test fallo: el sitio nunca devolvio 200"
+          exit 1
