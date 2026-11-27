@@ -321,6 +321,78 @@
   "references": [],
   "projects": [
     {
+      "name": "Caseritos",
+      "isActive": true,
+      "startDate": "",
+      "endDate": "",
+      "description": "Digital stamp cards for cafés, bakeries and shops. Customers open their card from a link or QR code without installing an app; businesses manage visits and rewards in the browser.",
+      "highlights": [
+        "Loyalty",
+        "Digital cards"
+      ],
+      "url": "https://loyalty.maxflow.ink"
+    },
+    {
+      "name": "Tullpa",
+      "isActive": true,
+      "startDate": "",
+      "endDate": "",
+      "description": "Website for Tullpa, a digital studio working on design, software and brand identity. Showcases published websites, applications and projects in development.",
+      "highlights": [
+        "Digital studio",
+        "Web"
+      ],
+      "url": "https://www.tullpa.com"
+    },
+    {
+      "name": "Devhaus",
+      "isActive": true,
+      "startDate": "",
+      "endDate": "",
+      "description": "Store for developer T-shirts and accessories made in Peru. A design catalog, customization options and orders for products including T-shirts, mousepads and mugs.",
+      "highlights": [
+        "Online store",
+        "Customization"
+      ],
+      "url": "https://devhaus.pe"
+    },
+    {
+      "name": "Algorithm",
+      "isActive": true,
+      "startDate": "",
+      "endDate": "",
+      "description": "An interactive experience for learning programming fundamentals step by step. Guided challenges covering instructions, variables, conditions, loops and functions, with hints to keep practicing.",
+      "highlights": [
+        "Learning",
+        "Interactive challenges"
+      ],
+      "url": "https://algorithm.maxflow.ink"
+    },
+    {
+      "name": "Memory Cards",
+      "isActive": true,
+      "startDate": "",
+      "endDate": "",
+      "description": "A sequential card memory game. Watch each card, identify whether it matches the previous one and progress through levels with a scoring system.",
+      "highlights": [
+        "Web game",
+        "Memory"
+      ],
+      "url": "https://memory-cards.maxflow.ink"
+    },
+    {
+      "name": "Chankas",
+      "isActive": true,
+      "startDate": "",
+      "endDate": "",
+      "description": "A web action game set in an alternate history starting in 1536, with settings and characters inspired by the Andes. Includes challenge modes and a game leaderboard.",
+      "highlights": [
+        "Web game",
+        "Alternate history"
+      ],
+      "url": "https://chankas.maxflow.ink"
+    },
+    {
       "name": "Sibi",
       "isActive": true,
       "startDate": "2019-01-01",
@@ -354,7 +426,6 @@
       "description": "Makeasy S.R.L. is a Peruvian company specialized in software development and digital solutions. The company has been recognized by SUNAT (Peru's tax authority) as a good taxpayer and is registered with the National Registry of Suppliers, which allows it to contract with the Peruvian government.",
       "highlights": []
     },
-    
     {
       "name": "Gym",
       "isActive": true,
@@ -366,12 +437,13 @@
     },
     {
       "name": "Pichanga",
-      "isActive": true,
+      "isActive": false,
       "startDate": "2025-01-01",
       "endDate": "",
       "description": "Pichanga is a platform to organize and coordinate casual 5-a-side football matches in Lima, designed to help players easily find and set up pickup games.",
-      "highlights": [],
-      "url": "https://pichanga.maxflow.ink"
+      "highlights": [
+        "Demo temporarily unavailable"
+      ]
     },
     {
       "name": "Sunat",
