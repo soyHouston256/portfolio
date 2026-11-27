@@ -345,18 +345,6 @@
       "url": "https://www.tullpa.com"
     },
     {
-      "name": "Devhaus",
-      "isActive": true,
-      "startDate": "",
-      "endDate": "",
-      "description": "Tienda de polos y accesorios para developers hechos en Perú. Catálogo de diseños, opciones de personalización y pedidos de productos como polos, mousepads y tazas.",
-      "highlights": [
-        "Tienda online",
-        "Personalización"
-      ],
-      "url": "https://devhaus.pe"
-    },
-    {
       "name": "Algorithm",
       "isActive": true,
       "startDate": "",
