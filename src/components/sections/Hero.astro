@@ -1,222 +1,33 @@
 ---
-import type { Lang } from "@/i18n/ui";
-import { getUI } from "@/i18n/ui";
-import { getCV } from "@/data/cv";
-import Mail from "@/icons/Mail.astro";
-import Phone from "@/icons/Phone.astro";
-import LinkedIn from "@/icons/LinkedIn.astro";
-import GitHub from "@/icons/GitHub.astro";
-import X from "@/icons/X.astro";
-import WorldMap from "@/icons/WorldMap.astro";
-import Section from "../Section.astro";
-import LanguageSwitcher from "../LanguageSwitcher.astro";
-import ThemeToggle from "../ThemeToggle.astro";
-
-interface Props {
-	lang: Lang;
-}
-
+import type { Lang } from '@/i18n/ui';
+import { getCV } from '@/data/cv';
+interface Props { lang: Lang }
 const { lang } = Astro.props;
-const ui = getUI(lang);
 const { basics } = getCV(lang);
-
-const { name, label, image, location, profiles, phone, email } = basics;
-const { city, region } = location;
-
-// `image` is a `public/`-relative path (e.g. "/me.webp"). public/ assets are
-// NOT auto-prefixed by Astro's `base`, so resolve it against BASE_URL here.
-const imageUrl = import.meta.env.BASE_URL + image.replace(/^\//, "");
-
-const SOCIAL_ICONS: Record<string, any> = {
-	X,
-	GitHub,
-	LinkedIn,
-};
+const es = lang === 'es';
 ---
-
-<Section>
-	<div class="toolbar no-print">
-		<LanguageSwitcher lang={lang} />
-		<ThemeToggle lang={lang} />
-	</div>
-	<div class="container">
-		<div class="info">
-			<h1>{name}</h1>
-			<p class="label">{label}</p>
-			<span class="location font-mono">
-				<WorldMap />
-				{city}, {region}
-			</span>
-			<div class="actions">
-				<nav class="social" aria-label="Social links">
-					{
-						email && (
-							<a
-								href={`mailto:${email}`}
-								title={ui.hero.sendEmail(name, email)}
-								aria-label={ui.hero.sendEmail(name, email)}
-								target="_blank"
-								rel="noopener noreferrer"
-							>
-								<Mail />
-							</a>
-						)
-					}
-					{
-						phone && (
-							<a
-								href={`tel:${phone}`}
-								title={ui.hero.callPhone(name, phone)}
-								aria-label={ui.hero.callPhone(name, phone)}
-								target="_blank"
-								rel="noopener noreferrer"
-							>
-								<Phone />
-							</a>
-						)
-					}
-					{
-						profiles.map(({ network, url }) => {
-							const Icon = SOCIAL_ICONS[network];
-							return (
-								<a
-									href={url}
-									title={ui.hero.visitProfile(name, network)}
-									aria-label={ui.hero.visitProfile(name, network)}
-									target="_blank"
-									rel="noopener noreferrer"
-								>
-									{Icon && <Icon />}
-								</a>
-							);
-						})
-					}
-				</nav>
-				<button type="button" class="btn-primary no-print" id="download-cv">
-					<svg
-						width="14"
-						height="14"
-						viewBox="0 0 24 24"
-						fill="none"
-						stroke="currentColor"
-						stroke-width="2"
-						stroke-linecap="round"
-						stroke-linejoin="round"
-						aria-hidden="true"
-					>
-						<path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path>
-						<path d="M7 10l5 5 5-5"></path>
-						<path d="M12 15V3"></path>
-					</svg>
-					{ui.hero.downloadCV}
-				</button>
-			</div>
-		</div>
-		<figure>
-			<img src={imageUrl} alt={ui.hero.profilePhotoAlt(name)} width="112" height="112" />
-		</figure>
-	</div>
-</Section>
-
-<script>
-	document.getElementById("download-cv")?.addEventListener("click", () => {
-		window.print();
-	});
-</script>
-
-<style>
-	.toolbar {
-		display: flex;
-		align-items: center;
-		justify-content: flex-end;
-		gap: var(--space-2);
-	}
-	.container {
-		display: flex;
-		flex-direction: row;
-		align-items: center;
-		justify-content: space-between;
-		gap: var(--space-4);
-	}
-	.info {
-		display: flex;
-		flex-direction: column;
-		gap: var(--space-2);
-		min-width: 0;
-	}
-	h1 {
-		font-size: var(--text-2xl);
-		font-weight: 700;
-		letter-spacing: -0.04em;
-		line-height: 1.05;
-		color: var(--text);
-	}
-	.label {
-		font-size: var(--text-md);
-		font-weight: 400;
-		color: var(--text-secondary);
-		text-wrap: balance;
-		line-height: 1.5;
-	}
-	.location {
-		display: inline-flex;
-		align-items: center;
-		gap: var(--space-1);
-		font-size: var(--text-sm);
-		color: var(--text-secondary);
-	}
-	.actions {
-		display: flex;
-		align-items: center;
-		gap: var(--space-3);
-		flex-wrap: wrap;
-		margin-top: var(--space-1);
-	}
-	.social {
-		display: inline-flex;
-		align-items: center;
-		gap: var(--space-1);
-		/* Negative margin keeps the visual baseline aligned despite
-		   the 44px tap-target padding on each link. */
-		margin-left: -10px;
-	}
-	.social a {
-		display: inline-flex;
-		align-items: center;
-		justify-content: center;
-		/* WCAG 2.5.5: 44x44 tap target while the icon stays ~18px. */
-		width: 44px;
-		height: 44px;
-		color: var(--text-secondary);
-		transition: color 0.2s var(--ease-out);
-	}
-	.social a:hover {
-		color: var(--text);
-	}
-	.social a :global(svg) {
-		width: 18px;
-		height: 18px;
-	}
-	.location :global(svg) {
-		width: 13px;
-		height: 13px;
-	}
-	figure {
-		flex-shrink: 0;
-	}
-	img {
-		aspect-ratio: 1 / 1;
-		object-fit: cover;
-		width: 112px;
-		height: 112px;
-		border-radius: var(--radius-md);
-		border: 1px solid var(--border);
-	}
-
-	@media (max-width: 560px) {
-		.container {
-			flex-direction: column-reverse;
-			align-items: flex-start;
-		}
-	}
-</style>
+<section class="hero" aria-labelledby="hero-title">
+  <div class="hero-copy">
+    <div class="eyebrow"><span class="tiny-cross" aria-hidden="true">✳</span> {es ? 'PORTAFOLIO PERSONAL' : 'PERSONAL PORTFOLIO'} <span class="eyebrow-location">/ {basics.location.city}, {basics.location.countryCode}</span></div>
+    <h1 id="hero-title">Houston<span>Backend<br/>Developer<span class="period">.</span></span></h1>
+    <p class="hero-bio">{basics.summary}</p>
+    <div class="hero-actions"><a class="button primary" href="#projects">{es ? 'Ver proyectos' : 'Explore projects'} <span aria-hidden="true">↘</span></a><a class="button secondary" href="#contact">{es ? 'Contactar' : 'Get in touch'} <span aria-hidden="true">↗</span></a></div>
+  </div>
+  <div class="terminal-column">
+    <div class="terminal" role="region" aria-label={es ? 'Resumen del perfil, estilo terminal' : 'Profile summary, terminal style'}>
+      <div class="terminal-bar"><span class="window-dots" aria-hidden="true"><i></i><i></i><i></i></span><span>houston — portfolio</span><span aria-hidden="true">⌘</span></div>
+      <div class="terminal-body">
+        <div class="powerline" aria-hidden="true"><span>houston@maxflow</span><span>~/portfolio</span></div>
+        <p class="command"><span aria-hidden="true">❯</span> whoami</p>
+        <p class="terminal-output">Houston<br/><span>Backend Developer</span></p>
+        <p class="command"><span aria-hidden="true">❯</span> cat focus.txt</p>
+        <div class="terminal-output focus-lines"><span>Node.js <b>/</b> {es ? 'Microservicios' : 'Microservices'}</span><span>APIs REST/Async <b>/</b> Cloud-native</span></div>
+        <p class="command"><span aria-hidden="true">❯</span> ls projects/</p>
+        <div class="terminal-projects"><a href="#projects">Caseritos/</a><a href="#projects">Tullpa/</a><a href="#projects">Algorithm/</a><span>…</span></div>
+        <p class="terminal-prompt" aria-hidden="true">❯ <span class="cursor"></span></p>
+      </div>
+      <div class="terminal-status"><span>portfolio</span><span>UTF-8 <span aria-hidden="true">◇</span> main</span></div>
+    </div>
+    <p class="terminal-caption"><span aria-hidden="true">↳</span> {es ? 'Un vistazo al perfil. Sin comandos que escribir.' : 'A glimpse of the profile. No commands to type.'}</p>
+  </div>
+</section>

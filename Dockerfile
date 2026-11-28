@@ -7,8 +7,11 @@ COPY . .
 # default base ("/") and site (https://maxflow.ink). BASE_PATH is intentionally
 # left unset.
 ENV BASE_PATH=/
-RUN npm run build
+ARG VCS_REF=unknown
+RUN npm run build && printf '%s\n' "$VCS_REF" > /app/dist/version.txt
 
 FROM nginx:alpine
+ARG VCS_REF=unknown
+LABEL org.opencontainers.image.revision=$VCS_REF
 COPY --from=build /app/dist /usr/share/nginx/html
 EXPOSE 80

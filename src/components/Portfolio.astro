@@ -1,61 +1,40 @@
 ---
-import type { Lang } from "@/i18n/ui";
-import { getUI } from "@/i18n/ui";
-import { getCV } from "@/data/cv";
-import Layout from "@/layouts/Layout.astro";
-
-import Hero from "@/components/sections/Hero.astro";
-import About from "@/components/sections/About.astro";
-import Experience from "@/components/sections/Experience.astro";
-import Education from "@/components/sections/Education.astro";
-import Projects from "@/components/sections/Projects.astro";
-import Skills from "@/components/sections/Skills.astro";
-import KeyboardManager from "@/components/KeyboardManager.astro";
-
-interface Props {
-	lang: Lang;
-}
-
+import type { Lang } from '@/i18n/ui';
+import { getUI } from '@/i18n/ui';
+import { getCV } from '@/data/cv';
+import Layout from '@/layouts/Layout.astro';
+import Hero from './sections/Hero.astro';
+import Projects from './sections/Projects.astro';
+import Experience from './sections/Experience.astro';
+import Education from './sections/Education.astro';
+import Skills from './sections/Skills.astro';
+import LanguageSwitcher from './LanguageSwitcher.astro';
+import ThemeToggle from './ThemeToggle.astro';
+interface Props { lang: Lang }
 const { lang } = Astro.props;
 const ui = getUI(lang);
 const { basics } = getCV(lang);
-
-const { name, summary } = basics;
-const title = `${name} — ${ui.titleRole}`;
-const description = summary.length > 150 ? `${summary.slice(0, 147).trimEnd()}...` : summary;
+const es = lang === 'es';
 ---
-
-<Layout title={title} description={description} lang={lang}>
-	<Fragment slot="skip-link">{ui.skipToContent}</Fragment>
-	<main id="main-content">
-		<div class="block reveal" style="--reveal-delay: 0ms"><Hero lang={lang} /></div>
-		<div class="block reveal" style="--reveal-delay: 80ms"><About lang={lang} /></div>
-		<div class="block reveal" style="--reveal-delay: 160ms"><Experience lang={lang} /></div>
-		<div class="block reveal" style="--reveal-delay: 240ms"><Education lang={lang} /></div>
-		<div class="block reveal" style="--reveal-delay: 320ms"><Projects lang={lang} /></div>
-		<div class="block reveal" style="--reveal-delay: 400ms"><Skills lang={lang} /></div>
-	</main>
-	<KeyboardManager lang={lang} />
+<Layout title={basics.name + ' — ' + ui.titleRole} description={basics.summary} lang={lang}>
+  <Fragment slot="skip-link">{ui.skipToContent}</Fragment>
+  <header class="site-header wrap">
+    <a class="wordmark" href={import.meta.env.BASE_URL + (es ? '' : 'en/')} aria-label="maxflow.ink — Houston"><span class="brand-symbol" aria-hidden="true">&gt;_</span> maxflow<span class="brand-dot">.ink</span></a>
+    <nav class="main-nav" aria-label={es ? 'Navegación principal' : 'Main navigation'}><a href="#projects">{ui.sections.projects}</a><a href="#contact">{es ? 'Contacto' : 'Contact'}</a></nav>
+    <div class="preferences"><LanguageSwitcher lang={lang}/><ThemeToggle lang={lang}/></div>
+  </header>
+  <main id="main-content" class="wrap" tabindex="-1">
+    <Hero lang={lang}/>
+    <div id="projects" class="section-block"><Projects lang={lang}/></div>
+    <div id="profile" class="section-block profile-grid">
+      <div><div class="eyebrow">02 / {es ? 'TRAYECTORIA' : 'BACKGROUND'}</div><Experience lang={lang}/></div>
+      <aside class="profile-aside"><Skills lang={lang}/><Education lang={lang}/><button id="download-cv" class="button secondary no-print" type="button">{ui.hero.downloadCV} <span aria-hidden="true">↓</span></button></aside>
+    </div>
+    <section id="contact" class="contact section-block">
+      <div><div class="eyebrow">03 / {es ? 'CONTACTO' : 'CONTACT'}</div><h2>{es ? '¿Construimos algo' : 'Let’s build something'}<br/><span>{es ? 'juntos?' : 'together.'}</span></h2><p>{basics.name} <span aria-hidden="true">·</span> {basics.location.city}, {basics.location.countryCode}</p></div>
+      <div class="contact-actions"><a class="button primary" href={'mailto:' + basics.email}>{es ? 'Hablemos' : 'Let’s talk'} <span aria-hidden="true">↗</span></a><a class="email-link" href={'mailto:' + basics.email}>{basics.email}</a><div class="social-links">{basics.profiles.map(p => <a href={p.url} target="_blank" rel="noopener noreferrer">{p.network} ↗</a>)}<a href={'tel:' + basics.phone.replace(/ /g, '')}>{es ? 'Llamar' : 'Call'} ↗</a></div></div>
+    </section>
+  </main>
+  <footer class="site-footer wrap"><a class="wordmark" href="#main-content">maxflow<span class="brand-dot">.ink</span></a><span class="font-mono">Houston / Backend Developer</span><a href="#main-content">{es ? 'Volver arriba' : 'Back to top'} ↑</a></footer>
 </Layout>
-
-<style>
-	main {
-		max-width: var(--container);
-		margin: 0 auto;
-		/* Extra bottom padding clears the fixed command-palette footer. */
-		padding: var(--space-8) var(--space-3) var(--space-8);
-	}
-	@media screen {
-		main {
-			padding-bottom: var(--space-8);
-			margin-bottom: var(--space-6);
-		}
-	}
-	/* 64px vertical rhythm between sections with a single 1px rule
-	   centered in the gap (48px margin around it). */
-	.block:not(:first-child) {
-		margin-top: var(--space-8);
-		padding-top: var(--space-8);
-		border-top: 1px solid var(--border);
-	}
-</style>
+<script>document.getElementById('download-cv')?.addEventListener('click', () => window.print());</script>
