@@ -1,119 +1,78 @@
 ---
-import type { Lang } from "@/i18n/ui";
-import { getUI } from "@/i18n/ui";
-import { getCV } from "@/data/cv";
-import Section from "../Section.astro";
-
-interface Props {
-	lang: Lang;
-}
-
+import type { Lang } from '@/i18n/ui';
+import { getUI } from '@/i18n/ui';
+import { getCV } from '@/data/cv';
+interface Props { lang: Lang }
 const { lang } = Astro.props;
 const ui = getUI(lang);
-const { work } = getCV(lang);
-
-// Sort work entries in reverse chronological order (most recent first).
-const sortedWork = [...work].sort(
-	(a, b) => new Date(b.startDate).getTime() - new Date(a.startDate).getTime()
-);
+const es = lang === 'es';
+const sortedWork = [...getCV(lang).work].sort((a, b) => b.startDate.localeCompare(a.startDate));
+const month = (value: string) => new Intl.DateTimeFormat(es ? 'es-PE' : 'en-US', { month: 'short', year: 'numeric', timeZone: 'UTC' }).format(new Date(value));
 ---
-
-<Section title={ui.sections.experience}>
-	<ul>
-		{
-			sortedWork.map(({ name, position, startDate, endDate, summary, highlights }) => {
-				const startyear = new Date(startDate).getFullYear();
-				const endyear =
-					endDate !== null && endDate !== "" ? new Date(endDate).getFullYear() : ui.present;
-				const years = `${startyear} - ${endyear}`;
-				return (
-					<li>
-						<article>
-							<header>
-								<div>
-									<h3>{name}</h3>
-									<h4>{position}</h4>
-								</div>
-								<time class="font-mono">{years}</time>
-							</header>
-							<p>{summary}</p>
-							{highlights && highlights.length > 0 && (
-								<ul class="highlights">
-									{highlights.map((highlight) => (
-										<li>{highlight}</li>
-									))}
-								</ul>
-							)}
-						</article>
-					</li>
-				);
-			})
-		}
-	</ul>
-</Section>
-
+<section class="work-history" aria-labelledby="experience-title">
+  <div class="history-heading"><h2 id="experience-title" class="section-label">{ui.sections.experience}</h2><span class="history-branch font-mono"><span aria-hidden="true">↳</span> career</span></div>
+  <p class="git-command font-mono"><span aria-hidden="true">❯</span> git log <span>--oneline</span> <span>--graph</span></p>
+  <ol class="commit-log">
+    {sortedWork.map(({ name, position, startDate, endDate, summary, highlights }, index) => (
+      <li class:list={['commit-entry', { current: !endDate }]}>
+        <span class="commit-node" aria-hidden="true"></span>
+        <article class="work-commit">
+          <header class="commit-header">
+            <div class="commit-meta font-mono"><span class="commit-index">commit {String(sortedWork.length - index).padStart(2, '0')}</span>{!endDate && <span class="head-label">HEAD <span aria-hidden="true">→</span> {ui.present}</span>}</div>
+            <div class="commit-dates font-mono"><time datetime={startDate}>{month(startDate)}</time><span aria-hidden="true"> — </span>{endDate ? <time datetime={endDate}>{month(endDate)}</time> : <span>{ui.present}</span>}</div>
+          </header>
+          <h3>{name}</h3>
+          <p class="commit-role">{position}</p>
+          <p class="commit-summary">{summary}</p>
+          {highlights && highlights.length > 0 && <details class="commit-details"><summary>{es ? 'Ver contribuciones' : 'View contributions'} <span class="detail-symbol" aria-hidden="true">+</span></summary><ul class="commit-contributions">{highlights.map(highlight => <li>{highlight}</li>)}</ul></details>}
+        </article>
+      </li>
+    ))}
+  </ol>
+  <p class="history-end font-mono"><span aria-hidden="true">└─</span> {es ? 'Inicio del historial' : 'Beginning of history'}</p>
+</section>
 <style>
-	ul {
-		display: flex;
-		flex-direction: column;
-		gap: var(--space-3);
-	}
-	article {
-		display: flex;
-		flex-direction: column;
-		gap: var(--space-2);
-		padding: var(--space-3);
-		background: var(--surface);
-		border: 1px solid var(--border);
-		border-radius: var(--radius-md);
-		transition: border-color 0.2s var(--ease-out);
-	}
-	article:hover {
-		border-color: var(--accent);
-	}
-	header {
-		display: flex;
-		align-items: flex-start;
-		justify-content: space-between;
-		gap: var(--space-3);
-	}
-	h3 {
-		font-size: var(--text-md);
-		font-weight: 600;
-		color: var(--text);
-	}
-	h4 {
-		font-size: var(--text-base);
-		font-weight: 400;
-		color: var(--text-secondary);
-	}
-	time {
-		flex-shrink: 0;
-		font-size: var(--text-xs);
-		color: var(--text-secondary);
-		white-space: nowrap;
-	}
-	.highlights {
-		display: flex;
-		flex-direction: column;
-		gap: var(--space-1);
-		margin-top: var(--space-1);
-	}
-	.highlights li {
-		position: relative;
-		padding-left: var(--space-3);
-		font-size: var(--text-base);
-		line-height: 1.55;
-		color: var(--text-secondary);
-	}
-	.highlights li::before {
-		content: "";
-		position: absolute;
-		left: 0;
-		top: 0.62em;
-		width: 4px;
-		height: 4px;
-		border-radius: var(--radius-full);
-		background: var(--accent);
-	}
+  .history-heading { display: flex; align-items: center; justify-content: space-between; gap: 16px; }
+  .history-heading h2 { margin: 0; }
+  .history-branch { font-size: 11px; color: var(--lavender); border: 1px solid var(--border); border-radius: 5px; padding: 6px 10px; }
+  .git-command { margin: 20px 0 30px; font-size: 12px; color: var(--text); }
+  .git-command > span:first-child { color: var(--accent); margin-right: 10px; }
+  .git-command > span:not(:first-child) { color: var(--text-secondary); margin-left: .6ch; }
+  .commit-log { list-style: none; margin: 0; padding: 0 0 0 8px; }
+  .commit-entry { position: relative; padding: 0 0 30px 30px; border-left: 1px solid var(--border); }
+  .commit-node { position: absolute; top: 23px; left: -5px; width: 9px; height: 9px; border: 2px solid var(--lavender); background: var(--bg); border-radius: 50%; }
+  .current .commit-node { border-color: var(--accent); background: var(--accent); box-shadow: 0 0 0 5px color-mix(in srgb, var(--accent) 10%, transparent); }
+  .work-history .work-commit { padding: 20px 22px; border: 1px solid var(--border); border-radius: 8px; background: var(--surface); }
+  .current .work-commit { border-color: color-mix(in srgb, var(--accent) 42%, var(--border)); }
+  .work-history .commit-header { display: flex; flex-direction: column; align-items: flex-start; gap: 9px; margin-bottom: 18px; }
+  .commit-meta { display: flex; align-items: center; flex-wrap: wrap; gap: 10px; font-size: 10px; }
+  .commit-index { color: var(--lavender); }
+  .head-label { padding: 3px 7px; border-radius: 3px; color: var(--accent); background: color-mix(in srgb, var(--accent) 9%, transparent); }
+  .commit-dates { color: var(--text-secondary); font-size: 10px; line-height: 1.7; }
+  h3 { font-size: 17px; letter-spacing: -.025em; line-height: 1.45; }
+  .work-history .commit-role { color: var(--accent); font-size: 12px; margin-top: 4px; }
+  .commit-summary { margin-top: 15px; }
+  .commit-details { margin-top: 18px; border-top: 1px solid var(--border); }
+  .commit-details summary { cursor: pointer; font: 11px/1.7 var(--font-mono); padding: 14px 0 3px; min-height: 44px; color: var(--text-secondary); }
+  .commit-details summary:hover { color: var(--accent); }
+  .detail-symbol { float: right; color: var(--accent); }
+  details[open] .detail-symbol { transform: rotate(45deg); }
+  .commit-contributions { display: flex; flex-direction: column; gap: 10px; margin: 12px 0 0; }
+  .commit-contributions li { position: relative; padding-left: 15px; font-size: 12px; color: var(--text-secondary); line-height: 1.8; }
+  .commit-contributions li::before { content: '+'; position: absolute; left: 0; color: var(--accent); font-family: var(--font-mono); }
+  .history-end { color: var(--text-secondary); font-size: 10px; margin: -5px 0 0 4px; }
+  .history-end span { color: var(--lavender); margin-right: 14px; }
+  @media (max-width: 520px) {
+    .commit-entry { padding-left: 21px; padding-bottom: 24px; }
+    .work-history .work-commit { padding: 18px 16px; }
+    .git-command { font-size: 11px; }
+    h3 { font-size: 16px; }
+    .commit-meta { font-size: 9px; }
+  }
+  @media print {
+    .work-history .work-commit { background: transparent; break-inside: avoid; }
+    .commit-details { display: none; }
+    .commit-entry { padding-bottom: 16px; }
+    .commit-node { print-color-adjust: exact; }
+  }
 </style>
