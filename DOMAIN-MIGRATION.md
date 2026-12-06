@@ -25,3 +25,16 @@ Owner must verify old/new properties in Search Console, submit Change of Address
 Backup directory: /opt/n8n/portfolio-migration-backups/20261206. Original route: portfolio.yml. Original image: portfolio-portfolio:before-soyhouston-20261206. routes.sha256 and traefik-started.txt record shared infrastructure baseline.
 
 Restore original route first (removes migration redirects), retag original image as portfolio-portfolio:latest, then run `docker compose up -d --no-deps --no-build portfolio` from /opt/n8n/portfolio. Restore source via a scoped revert if required; do not reset unrelated work. Do not restart Traefik or change DNS/mail. Browser-cached permanent redirects can persist after rollback; keep the new host available if a post-launch rollback is necessary.
+
+## Verified deployment evidence
+
+- Application commit deployed and published: `951aa3e888e9b6230db37ceab102f49360dd073b`; `/version.txt` and container OCI revision match. Subsequent documentation-only commits do not change this application image.
+- `npm run build`: 38 files, zero errors/warnings/hints. Docker build succeeded; only portfolio recreated.
+- Trusted Let's Encrypt certificate SAN includes all four hosts; curl verification result 0. Canonical / and /en/ return 200. /en normalizes to /en/.
+- Actual Traefik permanent responses: GET returns 301; HEAD returns 308. HTTPS aliases redirect once to canonical; HTTP aliases have two hops via the existing shared HTTPS upgrade. No loops. `/a%20b?x=a%2Fb&x=two` is preserved literally in Location. Old HTTP `/me.webp?source=old` reaches canonical asset with 200.
+- Canonical, reciprocal ES/EN/x-default hreflang, OG URLs/images, Person JSON-LD, robots sitemap and both sitemap URLs use soyhouston.com. No noindex.
+- Browser Chromium at 1440, 390 and 320 px: both locales, 11 project cards each, no horizontal overflow, no page errors. Screenshots in backup directory. Browser migration retains query and #projects fragment, landing at the project section.
+- Deep equality against pre-migration CV JSON passes after changing only basics.url: contacts, socials, projects and employment unchanged.
+- All 23 unrelated dynamic route checksums unchanged. Traefik start timestamp remains `2026-10-18T15:27:37.161793062Z`. algorithm.maxflow.ink, links.maxflow.ink and openclaw.maxflow.ink remain HTTP 200. No DNS/mail records modified.
+
+Live route is `/opt/n8n/traefik/dynamic/portfolio.yml`; its versioned reference is `deploy/portfolio.traefik.yml`. No DNS action remains. Search Console owner steps above are still pending.

@@ -1,0 +1,35 @@
+http:
+  routers:
+    portfolio:
+      rule: "Host(`soyhouston.com`)"
+      entryPoints:
+        - websecure
+      service: portfolio
+      middlewares:
+        - rate-limit@file
+        - security-headers@file
+      tls:
+        certResolver: letsencrypt
+
+    portfolio-aliases:
+      rule: "Host(`maxflow.ink`) || Host(`www.maxflow.ink`) || Host(`www.soyhouston.com`)"
+      entryPoints:
+        - websecure
+      service: portfolio
+      middlewares:
+        - portfolio-canonical
+      tls:
+        certResolver: letsencrypt
+
+  middlewares:
+    portfolio-canonical:
+      redirectRegex:
+        regex: '^https?://(?:maxflow\.ink|www\.maxflow\.ink|www\.soyhouston\.com)(/.*)$'
+        replacement: "https://soyhouston.com${1}"
+        permanent: true
+
+  services:
+    portfolio:
+      loadBalancer:
+        servers:
+          - url: "http://portfolio:80"
