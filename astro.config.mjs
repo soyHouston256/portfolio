@@ -11,9 +11,9 @@ const base = rawBase.endsWith('/') ? rawBase : `${rawBase}/`;
 export default defineConfig({
   // `site` and `base` are env-driven so the same codebase builds for both
   // deploy targets:
-  //   - maxflow.ink (Docker/nginx): defaults below — root build.
+  //   - soyhouston.com (Docker/nginx): defaults below — root build.
   //   - GitHub Pages subpath: BASE_PATH=/portfolio SITE_URL=https://soyhouston256.github.io
-  site: process.env.SITE_URL || 'https://maxflow.ink',
+  site: process.env.SITE_URL || 'https://soyhouston.com',
   base,
   i18n: {
     defaultLocale: 'es',
