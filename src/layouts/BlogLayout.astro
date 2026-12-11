@@ -1,0 +1,31 @@
+---
+import Layout from "@/layouts/Layout.astro";
+import SiteHeader from "@/components/SiteHeader.astro";
+import { getUI } from "@/i18n/ui";
+import "@/styles/blog.css";
+
+interface Props {
+	title: string;
+	description: string;
+	ogType?: "website" | "article";
+	image?: string;
+}
+
+const { title, description, ogType = "website", image } = Astro.props;
+const ui = getUI("es");
+const base = import.meta.env.BASE_URL;
+---
+
+<Layout title={title} description={description} lang="es" alternates={false} ogType={ogType} image={image}>
+	<Fragment slot="skip-link">{ui.skipToContent}</Fragment>
+	<slot name="head" slot="head" />
+	<SiteHeader lang="es" page="blog" showLang={false} />
+	<main id="main-content" class="wrap blog-main" tabindex="-1">
+		<slot />
+	</main>
+	<footer class="site-footer wrap">
+		<a class="wordmark" href={base}>SoyHouston<span class="brand-dot">.com</span></a>
+		<span class="font-mono">Houston / Backend Developer</span>
+		<a href="#main-content">Volver arriba ↑</a>
+	</footer>
+</Layout>

@@ -1,0 +1,468 @@
+---
+title: "MLOps de punta a punta: de un CSV a un modelo en producción con canary"
+description: "Cómo llevé un modelo de fuga de clientes bancarios desde datos crudos hasta una API y un batch mensual en AWS, con CI/CD por OIDC, canary de modelo con rollback automático, monitoreo de drift y tres incidentes reales contados con cifras."
+date: 2026-12-11
+tags: ["mlops", "aws", "mlflow", "ci-cd", "github-actions", "canary", "drift"]
+series: "Especialización MLOps · UTEC"
+seriesOrder: 1
+readingTime: 24
+---
+
+import FlowDiagram from "@/components/blog/flow/FlowDiagram.astro";
+import { prFlow, oidcFlow, onlineFlow, canaryFlow, batchFlow, trainFlow } from "@/components/blog/diagrams/mlops-bank-attrition";
+
+Este es el primer post de una serie sobre mis proyectos de formación en UTEC. Empiezo por el que más me enseñó: el **trabajo integrador del curso de especialidad [Machine Learning Operations (MLOps)](https://posgrado.utec.edu.pe/cursos/machine-learning-operations-mlops)** del Posgrado UTEC. La meta no era "entrenar un buen modelo", sino operar **todo su ciclo de vida** como en una empresa: datos versionados, entrenamiento reproducible, despliegues automáticos y seguros, monitoreo y la capacidad de deshacer cualquier cambio sin entrar a la consola.
+
+El post es largo y tiene diagramas que se mueven. Puedes darles **play**, avanzar paso a paso y hacer **clic en cada nodo** para ver qué hace. Ninguno muestra infraestructura real: son esquemas del patrón, sin capturas, cuentas ni endpoints (además, todo se borró después de la presentación).
+
+<div class="stat-grid">
+  <div class="stat"><b>0,84</b><span>AUC en test (Gini 0,68)</span></div>
+  <div class="stat"><b>60 %</b><span>de las fugas en el top 20 % de riesgo</span></div>
+  <div class="stat"><b>~51 mil</b><span>predicciones online en una semana</span></div>
+  <div class="stat"><b>9</b><span>alarmas en CloudWatch + Budget</span></div>
+  <div class="stat"><b>0</b><span>access keys de AWS en GitHub</span></div>
+</div>
+
+## El problema de negocio
+
+Un banco ve que la **fuga de clientes** (*attrition*) del segmento personas viene creciendo. En la base histórica, **15,5 %** de los clientes se fue en los seis meses siguientes. Llamar a todos con una oferta de retención es caro; llamar al azar desperdicia casi todo el presupuesto.
+
+La pregunta concreta es: **¿a quién contacto este mes y con qué oferta?** Eso se traduce en tres piezas:
+
+1. Una **probabilidad de fuga** por cliente, *calibrada*: que 0,35 signifique de verdad ~35 %.
+2. Un **segmento** (alto ≥ 0,35, medio ≥ 0,15, bajo) y una **oferta sugerida** por reglas de negocio configurables (por ejemplo, un beneficio por traslado de nómina si el cliente no tiene nómina).
+3. Dos formas de consumirlo: un **batch mensual** que puntúa a toda la cartera y una **API online** para consultar un cliente en el momento.
+
+La regla de negocio es contactar al **20 % de mayor riesgo**. Con el modelo final, ese 20 % concentra el **60 %** de los clientes que efectivamente se van, y el 10 % superior tiene un *lift* de **~4×** frente a elegir al azar.
+
+> [!NOTE]
+> Los datos son de un caso académico anonimizado. En este post no aparece ningún dato de clientes: solo métricas agregadas.
+
+## Arquitectura general
+
+Todo vive en AWS y está descrito como código en **CloudFormation**, en cinco stacks: `base` (S3, ECR, SNS, Budget, OIDC), `mlflow`, `online`, `batch` y `feature-store`. GitHub es el único punto de entrada para cambiar algo.
+
+```mermaid
+flowchart TB
+  dev([Desarrollador]) -->|PR| ci
+
+  subgraph gh[GitHub]
+    direction LR
+    ci[CI: lint + tests + IaC] --> trunk[master]
+    trunk --> rp[release-please]
+    trunk --> cdwf[CD: build + deploy]
+    train[train.yml]
+  end
+
+  cdwf -->|OIDC| ecr
+  cdwf -->|OIDC| cdep
+  cdwf -->|OIDC| sch
+  train -->|OIDC| mlf
+
+  subgraph aws[AWS · 5 stacks de CloudFormation]
+    direction TB
+    subgraph online[online]
+      direction LR
+      apigw[API Gateway HTTP] --> live[Lambda · alias live]
+      cdep[CodeDeploy canary] -.-> live
+    end
+    subgraph batch[batch]
+      direction LR
+      sch[EventBridge Scheduler] --> ecs[ECS Fargate]
+    end
+    subgraph core[base + mlflow]
+      direction LR
+      ecr[(ECR · tag = SHA)]
+      mlf[MLflow 3 en EC2]
+      s3[(S3 · raw, scores, monitoring)]
+    end
+    cw[CloudWatch · 9 alarmas] --> sns[SNS → correo]
+  end
+
+  live --> mlf
+  ecs --> mlf
+  ecs --> s3
+  mlf --> s3
+  live -.->|EMF| cw
+  ecs -.->|PSI| cw
+```
+
+Tres decisiones atraviesan todo el diseño:
+
+- **Un solo paquete Python** (`attrition`, con un CLI) para entrenar, puntuar en batch y servir online. La misma función de features en los tres caminos evita el *training-serving skew*: lo verifiqué comparando la probabilidad de un mismo cliente por las tres vías.
+- **Serverless donde se pueda**: Lambda para online, Fargate para batch. No hay nada encendido esperando, salvo el servidor de MLflow.
+- **Git como fuente de verdad**, también para decidir qué modelo está en producción (lo explico más abajo).
+
+## Datos y entrenamiento
+
+El pipeline es reproducible de punta a punta con un comando del CLI. Lo que hace:
+
+- **Features (144 variables).** Cada cliente tiene seis meses de historia por variable (saldos, accesos por canal, productos, entidades financieras…). Para cada serie se calculan media, desviación, mínimo, máximo, pendiente, último sobre media, delta y meses activos. A eso se suman conteos de requerimientos (reclamos, solicitudes) por tipo y producto en la ventana.
+- **Sin `DICTAMEN`.** Esa columna es el *resultado* de un reclamo y puede no existir cuando hay que puntuar. Usarla es *leakage*. La saqué (y esa decisión tiene su propia historia más abajo).
+- **Split 60/20/20 estratificado.** Train para ajustar, validación para **elegir y calibrar**, test **una sola vez** para el reporte y la compuerta de calidad.
+- **Cinco candidatos compiten**: regresión logística, Random Forest, LightGBM, HistGradientBoosting y LightGBM optimizado con Optuna. Gana el mejor AUC de validación **entre los que no sobreajustan** (diferencia train − validación ≤ 0,05).
+- **Calibración sigmoid (Platt)** sobre validación: conserva el ranking y no crea empates en el corte del top 20 %.
+
+| Candidato | AUC validación | Gap train − valid |
+|---|---:|---:|
+| Regresión logística | 0,797 | 0,004 |
+| Random Forest | 0,822 | 0,029 |
+| HistGradientBoosting | 0,834 | 0,043 |
+| LightGBM | 0,836 | 0,033 |
+| **LightGBM + Optuna** | **0,838** | **0,039** |
+
+El ganador, evaluado una sola vez en test: **AUC 0,839** (Gini 0,68), **KS 0,51**, **ECE 0,009** (muy bien calibrado), captura del **60 %** de las fugas en el top 20 % y *lift* ~4× en el top 10 %.
+
+<FlowDiagram spec={trainFlow} />
+
+> [!TIP] Separa "elegir" de "reportar"
+> Si eliges el modelo mirando test, tu métrica de test ya no es una estimación honesta. Valida para elegir y calibrar; usa test una vez, al final, y que sea la compuerta la que lo lea.
+
+## MLflow: "MLflow propone, Git decide"
+
+Monté **MLflow 3 autoalojado** en una EC2: base de datos local con backup a S3 cada 15 minutos, artifacts en S3 y autenticación básica con las credenciales en Secrets Manager. Cada entrenamiento es un run con sus runs anidados (uno por candidato), parámetros, métricas, gráficos y el hash de la versión de datos.
+
+El registry usa **aliases**: si el modelo nuevo pasa la compuerta (AUC ≥ 0,70, KS ≥ 0,30, ECE ≤ 0,05, sin sobreajuste y mejor que el champion), queda como `@challenger`.
+
+Al principio, la API cargaba `models:/bank-attrition@champion` al arrancar. Funcionaba, pero tenía un problema serio: **mover un alias en MLflow cambiaba producción sin pasar por el canary**, sin PR y sin forma limpia de revertir. La solución fue separar responsabilidades:
+
+- **MLflow guarda y compara candidatos.** Es el catálogo.
+- **Git decide qué versión está en producción.** Un archivo de dos líneas:
+
+```json title="config/model.json"
+{
+  "name": "bank-attrition",
+  "version": "2",
+  "max_high_risk_rate": 0.23,
+  "min_predictions": 30
+}
+```
+
+Promover un modelo es un **PR que cambia un número**. Revertir es **revertir el PR**. El mismo archivo lleva el umbral de calidad del canary, porque ese umbral depende del modelo: si cambias de modelo, recalculas su línea base en el mismo PR.
+
+> [!LEARN]
+> Un alias mutable es cómodo para experimentar y peligroso para producción. Fijar la versión en Git me dio auditoría (quién, cuándo, por qué), revisión y, sobre todo, que **cambiar de modelo pase por el mismo canary que cambiar código**.
+
+## CI/CD y versionado
+
+### Trunk-based, Conventional Commits y release-please
+
+La guía del curso sugería gitflow. Elegí **trunk-based**, y lo justifiqué en el informe: un único `master` siempre desplegable, ramas cortas y PRs pequeños. Con PRs pequeños y despliegue continuo, sincronizar `develop`, `release/*` y `hotfix/*` solo agrega merges y conflictos.
+
+```mermaid
+---
+config:
+  gitGraph:
+    mainBranchName: master
+---
+gitGraph
+  commit id: "v1.2.0" tag: "v1.2.0"
+  branch feat/canary-hook
+  checkout feat/canary-hook
+  commit id: "feat: hook prewarm"
+  checkout master
+  merge feat/canary-hook id: "squash feat"
+  branch fix/batch-version
+  checkout fix/batch-version
+  commit id: "fix: versión fija"
+  checkout master
+  merge fix/batch-version id: "squash fix"
+  commit id: "chore: release 1.3.0" tag: "v1.3.0"
+```
+
+Los títulos de PR siguen **Conventional Commits** (un workflow lo valida) y, como se hace *squash merge*, ese título se vuelve el commit. **release-please** los lee y mantiene abierto un PR de release con el CHANGELOG y la versión: `feat` sube MINOR, `fix` sube PATCH y `!` sube MAJOR. Así pasé de **v1.0.0 a v1.3.0** sin escribir una nota de versión a mano. Ese PR lo abre una **GitHub App** propia (un bot), porque los PRs creados con el `GITHUB_TOKEN` por defecto no disparan CI.
+
+<FlowDiagram spec={prFlow} />
+
+### GitHub → AWS sin access keys (OIDC)
+
+En el repositorio no hay ninguna `AWS_ACCESS_KEY_ID`. El job de GitHub Actions pide un **token OIDC** firmado por GitHub y lo cambia en **STS** por credenciales temporales de un rol cuya política de confianza solo acepta este repositorio en `master` o en el environment de producción.
+
+```yaml title=".github/workflows/cd.yml (extracto)"
+permissions:
+  contents: read
+  id-token: write          # sin esto, GitHub no emite el token OIDC
+
+steps:
+  - uses: aws-actions/configure-aws-credentials@v6
+    with:
+      role-to-assume: ${{ secrets.AWS_ROLE_ARN }}   # solo el ARN del rol, nunca una key
+      aws-region: us-east-1
+```
+
+Las imágenes se publican en **ECR con el SHA de git como tag**, en repositorios **inmutables**: un tag no se puede pisar, así que cada imagen corresponde a un commit exacto y un *re-run* del workflow no reconstruye lo que ya existe.
+
+<FlowDiagram spec={oidcFlow} />
+
+> [!WARNING] Lambda y los manifiestos multi-arquitectura
+> `docker/build-push-action` agrega por defecto *attestations* (provenance/SBOM) que convierten la imagen en un índice OCI. Lambda no lo acepta. Usa `provenance: false` y `sbom: false` para imágenes de Lambda.
+
+## Online + canary
+
+### Una predicción, de ida y vuelta
+
+La API es **FastAPI dentro de una Lambda con imagen de contenedor** (2 GB de memoria; el stack científico no cabe en un zip), detrás de una **API Gateway HTTP** con *throttling* de 10 rps. La API no llama a una versión concreta de la Lambda, sino al alias **`live`**: ese alias es la palanca del canary.
+
+Cada predicción escribe **una línea de log en formato EMF** (Embedded Metric Format). CloudWatch la convierte en métricas sin llamadas extra a su API:
+
+```json title="Una línea EMF por predicción (simplificada)"
+{
+  "_aws": {
+    "CloudWatchMetrics": [{
+      "Namespace": "BankAttrition/Online",
+      "Dimensions": [["ModelVersion"]],
+      "Metrics": [{ "Name": "HighRisk" }, { "Name": "Probability" }]
+    }]
+  },
+  "ModelVersion": "2",
+  "HighRisk": 1,
+  "Probability": 0.41
+}
+```
+
+<FlowDiagram spec={onlineFlow} />
+
+### Canary de modelo con rollback automático
+
+Cuando cambia el código **o el modelo**, CloudFormation publica una versión nueva de la Lambda y **CodeDeploy** hace un canary: **10 % del tráfico durante 10 minutos** y, si nada falla, 100 %. Para que cambiar *solo* el modelo también dispare el canary, la descripción de la versión de Lambda incluye la versión del modelo: si cambia, hay versión nueva.
+
+Las alarmas clásicas (errores, 5xx) detectan un modelo **roto**. Pero un modelo **malo** responde `200 OK` y puede, por ejemplo, marcar como "alto riesgo" a la mitad de la cartera. Por eso agregué una tercera alarma de **calidad**:
+
+- Métrica: proporción de predicciones en segmento alto (`HighRisk`) **solo de la versión nueva**, gracias a la dimensión `ModelVersion`.
+- Umbral: línea base del modelo × ~1,75. Para la v2, ~13 % en test → **0,23**.
+- Mínimo de muestra: **n ≥ 30** predicciones por minuto; si hay menos, la alarma no opina.
+- **2 de 2 minutos** sobre el umbral. Con un modelo sano, superar 0,23 por azar en un minuto pasa ~7 % de las veces; dos minutos seguidos, ~0,5 %.
+
+```yaml title="online.yaml (idea de la alarma de calidad, simplificada)"
+Metrics:
+  - Id: rate
+    Expression: "IF(n >= 30, high, 0)"   # sin muestra suficiente => 0 (no dispara)
+  - Id: high   # Average(HighRisk)     { ModelVersion = versión nueva }, 60 s
+  - Id: n      # SampleCount(HighRisk) { ModelVersion = versión nueva }, 60 s
+EvaluationPeriods: 2
+DatapointsToAlarm: 2
+Threshold: 0.23
+TreatMissingData: notBreaching
+```
+
+Elige un escenario y dale play:
+
+<FlowDiagram spec={canaryFlow} />
+
+## Batch
+
+El scoring mensual no necesita un servidor encendido. **EventBridge Scheduler** lanza el día 1 de cada mes, a las 06:00 **hora de Lima** (con zona horaria explícita, sin aritmética de UTC) y con **2 reintentos**, una **tarea ECS en Fargate** (1 vCPU, 2 GB) que:
+
+1. Lee los datos del mes desde S3.
+2. Carga **la misma versión fija** del modelo que la API (el CD la inyecta desde `config/model.json`).
+3. Puntúa a toda la cartera: probabilidad, decil, segmento y oferta sugerida.
+4. Escribe los scores en S3 **con linaje**: versión del modelo, alias y `run_id` de MLflow en cada fila.
+5. Calcula **drift (PSI)** por variable y del score, escribe un reporte HTML y publica `max_psi` en CloudWatch.
+
+El batch **no tiene canary**: su salida es un archivo que se revisa antes de usar. Si una versión es mala, se revierte el PR y se vuelve a correr.
+
+<FlowDiagram spec={batchFlow} />
+
+> [!TIP] Ahorra el NAT Gateway
+> Una tarea Fargate en una subnet privada necesita un NAT Gateway (~32 USD/mes) para llegar a ECR y S3. Para un batch que vive minutos al mes, basta una subnet pública con `AssignPublicIp=ENABLED` y un security group sin reglas de entrada.
+
+## Monitoreo y alarmas
+
+Hay **9 alarmas** en CloudWatch, todas publicando en un tópico **SNS** que manda correo, más un **AWS Budget**:
+
+| Capa | Alarma | Para qué |
+|---|---|---|
+| Online | Errores de la Lambda (alias `live`) | Modelo o código roto. También frena el canary. |
+| Online | 5xx de la API | Errores vistos por el cliente. También frena el canary. |
+| Online | Tasa de alto riesgo de la versión nueva | Modelo malo que responde 200. Frena el canary. |
+| Online | Latencia p95 | Degradación de experiencia. |
+| Online | Throttles de la Lambda | Límite de concurrencia alcanzado. |
+| Batch | `max_psi` > 0,25 | Drift crítico en las entradas. |
+| Batch | Fallas de la tarea ECS | El scoring mensual no terminó. |
+| Batch | Errores del target del Scheduler | La tarea ni siquiera arrancó. |
+| MLflow | Status check de la EC2 | El tracking server se cayó. |
+
+```mermaid
+flowchart LR
+  subgraph sig[Señales]
+    emf[EMF por predicción]
+    lam[Métricas de Lambda y API]
+    psi[PSI del batch]
+    ec2[Status check EC2]
+  end
+  emf --> q{{Calidad del canary}}
+  lam --> r{{Errores, 5xx, p95, throttles}}
+  psi --> d{{Drift crítico}}
+  ec2 --> m{{MLflow caído}}
+  q --> cdep[CodeDeploy: rollback]
+  r --> cdep
+  q --> sns[SNS → correo]
+  r --> sns
+  d --> sns
+  m --> sns
+  sns --> humano([Decisión humana])
+```
+
+Además del PSI al puntuar, cuando llegan las etiquetas reales se evalúa **performance**: AUC, KS, captura del top 20 % y la brecha entre la fuga observada y la probabilidad media predicha. El PSI te dice que **algo cambió**; las etiquetas te dicen **si importa**.
+
+> [!LEARN]
+> Las alertas se prueban disparándolas. La primera alarma de latencia real llegó por correo durante un despliegue, y fue la forma de confirmar que SNS, la suscripción y el umbral estaban bien.
+
+## Tres historias reales, con cifras
+
+### 1. Quitar el leakage de DICTAMEN: de v1 a v2 con un canary real
+
+La **v1** (HistGradientBoosting) usaba `DICTAMEN`, el resultado de un reclamo. Funcionaba, pero en producción ese dato puede no existir al momento de puntuar. Entrené una **v2** sin esa columna (LightGBM + Optuna) con el workflow de entrenamiento en GitHub Actions y la promoví con un PR que cambió `config/model.json` de `"1"` a `"2"` y el umbral a `0.23`.
+
+| | v1 (con DICTAMEN) | v2 (sin DICTAMEN) |
+|---|---:|---:|
+| AUC test | 0,8398 | 0,8391 |
+| KS test | — | 0,51 |
+| ECE test | — | 0,009 |
+
+Quitar el leakage **casi no costó** (−0,0007 de AUC). El canary corrió con la configuración de 10 % durante 10 minutos:
+
+- La v2 recibió **42 a 61 predicciones por minuto** con ~9-10 % de alto riesgo.
+- A las 00:33 hubo **un minuto con 23,8 %** de alto riesgo sobre **42 predicciones**: superó el umbral de 0,23.
+- No hubo rollback, porque la regla exige **2 de 2 minutos**. El minuto siguiente volvió a la normalidad y el deployment terminó en *Succeeded*, **sin un solo paso manual en AWS**.
+
+> [!TIP] Diseña la alarma de calidad pensando en el ruido
+> Con poco tráfico por minuto, la proporción de "alto riesgo" oscila mucho. Exigir una muestra mínima y varios minutos consecutivos es lo que separa una alarma útil de una que revierte modelos sanos.
+
+### 2. Un rollback falso por cold start (y el hook de precalentamiento)
+
+Esa misma noche, el CD de otro PR (que solo cambiaba el batch) volvió a desplegar el stack online con una imagen nueva. Mismo modelo v2, código correcto. **CodeDeploy hizo rollback igual.**
+
+```mermaid
+sequenceDiagram
+  autonumber
+  participant CD as CodeDeploy
+  participant A as Alias live
+  participant N as Versión nueva (fría)
+  participant M as MLflow
+  participant AL as Alarma de errores
+  CD->>A: 10 % del tráfico a la versión nueva
+  A->>N: primeras requests
+  N->>N: init supera su límite de 10 s
+  N->>M: descarga del modelo
+  N-->>A: timeout a los 29 s (5 requests)
+  AL-->>CD: ALARM (1 o más errores por minuto)
+  CD->>A: rollback: 100 % a la versión anterior
+```
+
+Qué pasó, en orden:
+
+- La versión nueva no tenía ningún entorno caliente. Las primeras requests del 10 % pagaron el **cold start completo**: importar el stack científico desde una imagen recién descargada (el *init* agotó sus **10 s**) y descargar el modelo desde MLflow.
+- **5 requests** llegaron al timeout de **29 s** (el máximo, por el límite de integración de API Gateway). Eso fue ~**1 %** de las ~490 requests de ese minuto.
+- La alarma de errores pasó a ALARM y CodeDeploy revirtió en ~2 s, unos **100 s** después de empezar. CloudFormation revirtió el stack y el CD quedó en rojo.
+- Una vez caliente, esa misma versión respondía **200 en ~35 ms**. Se revirtió una versión sana.
+
+Lo documenté como **postmortem blameless** y la corrección fue un **hook `BeforeAllowTraffic`** de CodeDeploy:
+
+1. Antes de mover tráfico, el hook lee la versión destino del deployment y la invoca **directo** (no el alias), con `{"warmup": true}`. Así, los errores del calentamiento no cuentan en las alarmas ni ensucian la métrica de calidad.
+2. La Lambda carga el modelo en un hilo y responde **antes de su propio timeout** con `model_loaded: true/false`. Si todavía no cargó, no muere: la siguiente invocación sigue esperando la misma carga.
+3. Tres invocaciones en paralelo reintentan hasta que **tres entornos** tienen el modelo. Si en 8 minutos no lo logran, el deployment falla **sin haber mandado tráfico**.
+
+Verificado en el siguiente despliegue: el hook calentó la versión nueva en **73 s**, el canary corrió sus 10 minutos con **0 errores** y terminó en *Succeeded*.
+
+> [!LEARN]
+> **Un canary sin precalentamiento mide el cold start, no la versión nueva.** La alarma hizo lo correcto con la información que tenía. Y lo que la herramienta de la demo hacía "a mano" (precalentar) tenía que estar en el camino automático.
+
+### 3. Drift sin degradación: PSI 0,41 con AUC estable, y no reentrené
+
+Simulé varios meses de operación con lotes nuevos. En **enero de 2025** el batch encendió todo: la proporción de clientes de **provincia saltó de ~40 % a 69 %** y el PSI de esa variable llegó a **0,41** frente al entrenamiento (crítico es > 0,25). El canal digital 2 también se movió (PSI 0,26 en febrero).
+
+```mermaid
+xychart-beta
+  title "PSI máximo de las entradas vs. entrenamiento"
+  x-axis [sep, oct, nov, dic, ene, feb]
+  y-axis "PSI" 0 --> 0.5
+  bar [0.022, 0.030, 0.023, 0.017, 0.408, 0.319]
+  line [0.25, 0.25, 0.25, 0.25, 0.25, 0.25]
+```
+
+La tentación es reentrenar. Pero cuando llegaron las etiquetas:
+
+| Mes | % provincia | PSI máx. | Prob. media | Fuga observada | AUC | % alto riesgo |
+|---|---:|---:|---:|---:|---:|---:|
+| Dic (control) | 39,7 % | 0,02 | 14,7 % | 15,1 % | 0,737 | 11,7 % |
+| **Ene** | **69,0 %** | **0,41** | 15,6 % | 16,4 % | **0,750** | 12,4 % |
+| Feb | 64,9 % | 0,32 | 14,7 % | 15,1 % | 0,737 | 11,5 % |
+
+- El **AUC no cayó** (0,750 en enero frente a 0,737 del mes de control).
+- La **calibración aguantó**: 16,4 % de fuga real frente a 15,6 % predicho.
+- El **PSI del score** se mantuvo ~0,01: la distribución de las predicciones casi no se movió.
+
+Decisión con evidencia: **hay drift de entradas, no degradación del modelo. No se reentrena.**
+
+> [!WARNING] Compara contra el periodo correcto
+> El AUC de estos meses (~0,74) es menor que el de test (0,84) porque el horizonte del target es distinto, no porque el modelo empeore. Compara contra un mes de control con el mismo horizonte, no contra el reporte de entrenamiento.
+
+## Aprendizajes
+
+- **Despliega temprano.** El primer despliegue real sacó errores que la validación local no veía: permisos de OIDC, una palabra reservada en una plantilla, un `set -e` que cortaba un script.
+- **Una sola función de features** para train, batch y online. Es la forma más barata de evitar el *training-serving skew*.
+- **El modelo también es un despliegue.** Si el modelo puede cambiar sin pasar por el canary, el canary es decorativo.
+- **Las alarmas de errores no detectan modelos malos.** Hace falta al menos una métrica de calidad por versión.
+- **El PSI necesita compañía.** Sin etiquetas ni métricas de performance, una alarma de drift empuja a reentrenar de más.
+- **Dimensiona el tracking server.** MLflow en una t3.small se quedó sin memoria (OOM); el servidor de experimentos también es infraestructura.
+- **Postmortems blameless.** Escribir el incidente con su línea de tiempo me llevó directo a la corrección correcta, en lugar de "subir el timeout".
+
+## Consejos para replicarlo
+
+> [!TIP] Empieza por OIDC, no por access keys
+> Crea el proveedor OIDC de GitHub y un rol con política de confianza limitada a tu repo y rama. Es un archivo de CloudFormation y te ahorra para siempre la rotación de llaves.
+
+> [!TIP] Fija la versión del modelo en Git
+> Un `config/model.json` con la versión y el umbral de calidad. MLflow para comparar; un PR para promover. Revertir es `git revert`.
+
+> [!TIP] Haz que la versión del modelo publique una versión de Lambda
+> Si la versión del modelo forma parte de la descripción de `AWS::Lambda::Version`, cambiar solo el modelo dispara el canary igual que un cambio de código.
+
+> [!TIP] Precalienta antes del canary
+> Usa un hook `BeforeAllowTraffic` que invoque la versión nueva directo y espere a que el modelo esté cargado. Corta antes del timeout de Lambda y reintenta: un timeout reinicia el entorno y pierdes lo avanzado.
+
+> [!TIP] Métricas por predicción con EMF
+> Una línea JSON en stdout con la dimensión `ModelVersion`. Sin latencia extra y con alarmas que miran solo a la versión nueva.
+
+> [!WARNING] Prueba los caminos de fallo
+> Fuerza un rollback antes de la demo. Un canary que nunca viste revertir es una hipótesis, no una red de seguridad.
+
+> [!NOTE]
+> Si tu cuenta es compartida (como la del curso), filtra el Budget por un tag de costos del proyecto. El mío medía toda la cuenta y saltaba por recursos de otros proyectos.
+
+## Brechas y qué mejoraría
+
+Siendo honesto, esto quedó pendiente o se puede hacer mejor:
+
+- **No hay alarma de "colapso hacia bajo".** La alarma de calidad detecta un modelo que marca *de más*; uno que de pronto marca a todos como "bajo riesgo" pasaría el canary.
+- **No hay alarma sobre el PSI del score**, solo sobre el máximo de las entradas. En la historia 3 fue el score el que me tranquilizó, y lo miré a mano.
+- **No capturo los inputs online.** El drift se mide en el batch; la API no guarda lo que recibe, así que no se puede medir drift online.
+- **La alarma de calidad mide distribución, no exactitud.** Las etiquetas llegan meses después; detecta modelos descalibrados o rotos, no una pérdida sutil de AUC.
+- **Cold start por escalado.** El hook calienta al desplegar, pero un entorno nuevo por aumento de tráfico todavía lo paga. *Provisioned concurrency* lo resuelve, con costo fijo.
+- **MLflow en una sola EC2**, sin alta disponibilidad.
+- **Feature Store bloqueado.** Implementé SageMaker Feature Store (código y CloudFormation), pero la cuenta compartida tenía cuota de 0 *feature groups*. Hoy la API recibe la historia del cliente en el JSON; en producción la leería de un store online.
+- **Sin *branch protection* forzada.** En el plan gratuito de GitHub para repos privados no se pueden exigir checks ni revisores: "solo por PR con CI verde" se cumplió por disciplina, no por la plataforma.
+- **Ofertas por reglas.** El siguiente paso natural es un modelo de *uplift* que elija la oferta con mayor probabilidad de retener a cada cliente, validado con un grupo de control.
+
+## Costos y teardown
+
+Con todo encendido, el proyecto costaba **~1,2 USD por día**. La estimación mensual era de **~23 USD** 24/7 o **~3 USD** encendiendo solo para demos; casi todo es la EC2 de MLflow y su IP pública. Lambda, API Gateway, Fargate, EventBridge, CodeDeploy y SNS quedan prácticamente en cero a este volumen.
+
+| Pieza | Por qué es barata |
+|---|---|
+| Lambda + API Gateway HTTP | Pago por request; sin servidores ociosos. |
+| ECS Fargate (batch) | Corre unos minutos al mes. |
+| Sin NAT Gateway | Subnet pública para el batch: ~32 USD/mes menos. |
+| MLflow en EC2 | Se apaga entre sesiones de trabajo. |
+| Budget + alarmas | Aviso por correo antes de sorpresas. |
+
+El 11/12/2026, un día después de la presentación, corrí el **teardown** con un script en orden inverso de dependencias (`online → batch → feature-store → mlflow → base`, vaciando ECR y S3 antes de borrar). Por eso no hay demo pública: la infraestructura ya no existe, y eso también es parte de operar bien.
+
+```bash title="Teardown en orden de dependencias"
+make teardown-all   # online -> batch -> feature-store -> mlflow -> base (pide confirmación)
+```
+
+---
+
+**Contexto.** Trabajo integrador del curso de especialidad [Machine Learning Operations (MLOps)](https://posgrado.utec.edu.pe/cursos/machine-learning-operations-mlops) del Posgrado UTEC, por Max Houston Ramirez Martel. Si estás armando algo parecido y quieres comparar notas, escríbeme desde la [página principal](/#contact).

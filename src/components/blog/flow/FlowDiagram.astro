@@ -1,0 +1,110 @@
+---
+/**
+ * Interactive, animated step-by-step diagram (SVG + vanilla JS, no deps).
+ * Usage in MDX:
+ *   import FlowDiagram from "@/components/blog/flow/FlowDiagram.astro";
+ *   import { prFlow } from "@/components/blog/diagrams/mlops-bank-attrition";
+ *   <FlowDiagram spec={prFlow} />
+ * Without JavaScript it degrades to an ordered list of the steps.
+ */
+import type { FlowSpec } from "./types";
+
+interface Props {
+	spec: FlowSpec;
+}
+
+const { spec } = Astro.props;
+const first = spec.scenarios[0];
+const total = first.steps.length;
+const headingId = `fd-${spec.id}-title`;
+---
+
+<flow-diagram class="fd" data-id={spec.id} role="group" aria-labelledby={headingId}>
+	<div class="fd-head">
+		<p class="fd-title" id={headingId}>
+			<span class="fd-prompt" aria-hidden="true">❯</span>
+			{spec.title}
+		</p>
+		{spec.caption && <p class="fd-sub">{spec.caption}</p>}
+	</div>
+
+	{
+		spec.scenarios.length > 1 && (
+			<div class="fd-tabs" role="tablist" aria-label="Escenario">
+				{spec.scenarios.map((s, i) => (
+					<button
+						type="button"
+						role="tab"
+						class="fd-tab"
+						data-scenario={s.id}
+						aria-selected={i === 0 ? "true" : "false"}
+					>
+						{s.label}
+					</button>
+				))}
+			</div>
+		)
+	}
+
+	<div class="fd-stage" data-stage>
+		<p class="fd-loading">Cargando diagrama…</p>
+	</div>
+
+	<div class="fd-meter" data-meter hidden>
+		<span class="fd-meter-label" data-meter-label></span>
+		<span class="fd-meter-track" aria-hidden="true"><span class="fd-meter-fill" data-meter-fill></span></span>
+		<span class="fd-meter-value" data-meter-value></span>
+	</div>
+
+	<div class="fd-controls" data-controls hidden>
+		<div class="fd-buttons">
+			<button type="button" class="fd-btn" data-action="prev" aria-label="Paso anterior">
+				<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 6l-6 6 6 6"></path></svg>
+			</button>
+			<button type="button" class="fd-btn fd-play" data-action="play" aria-label="Reproducir" aria-pressed="false">
+				<svg class="i-play" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5v14l11-7z"></path></svg>
+				<svg class="i-pause" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 5h3v14H7zM14 5h3v14h-3z"></path></svg>
+				<span data-play-label>play</span>
+			</button>
+			<button type="button" class="fd-btn" data-action="next" aria-label="Paso siguiente">
+				<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6l6 6-6 6"></path></svg>
+			</button>
+			<button type="button" class="fd-btn fd-ghost" data-action="restart" aria-label="Reiniciar">
+				<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 12a8 8 0 1 0 2.4-5.7M4 4v5h5"></path></svg>
+			</button>
+		</div>
+		<div class="fd-dots" data-dots role="group" aria-label="Ir al paso"></div>
+		<span class="fd-count font-mono" data-count>1/{total}</span>
+	</div>
+
+	<div class="fd-caption" data-caption aria-live="polite">
+		<p class="fd-step-title" data-step-title></p>
+		<p class="fd-step-text" data-step-text></p>
+	</div>
+
+	<div class="fd-detail" data-detail aria-live="polite" hidden>
+		<p class="fd-detail-hint">
+			<span aria-hidden="true">↳</span> Haz clic (o Enter) en un nodo para ver qué hace.
+		</p>
+	</div>
+
+	{
+		spec.scenarios.map((s) => (
+			<ol class="fd-fallback" data-fallback>
+				{spec.scenarios.length > 1 && <li class="fd-fallback-scn">{s.label}</li>}
+				{s.steps.map((st) => (
+					<li>
+						<strong>{st.title}.</strong> <Fragment set:html={st.text} />
+					</li>
+				))}
+			</ol>
+		))
+	}
+
+	<script is:inline type="application/json" data-spec set:html={JSON.stringify(spec).replace(/</g, "\\u003c")} />
+</flow-diagram>
+
+<script>
+	import { defineFlowDiagram } from "@/scripts/flow-diagram";
+	defineFlowDiagram();
+</script>

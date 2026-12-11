@@ -8,8 +8,7 @@ import Projects from './sections/Projects.astro';
 import Experience from './sections/Experience.astro';
 import Education from './sections/Education.astro';
 import Skills from './sections/Skills.astro';
-import LanguageSwitcher from './LanguageSwitcher.astro';
-import ThemeToggle from './ThemeToggle.astro';
+import SiteHeader from './SiteHeader.astro';
 interface Props { lang: Lang }
 const { lang } = Astro.props;
 const ui = getUI(lang);
@@ -18,11 +17,7 @@ const es = lang === 'es';
 ---
 <Layout title={basics.name + ' — ' + ui.titleRole} description={basics.summary} lang={lang}>
   <Fragment slot="skip-link">{ui.skipToContent}</Fragment>
-  <header class="site-header wrap">
-    <a class="wordmark" href={import.meta.env.BASE_URL + (es ? '' : 'en/')} aria-label="SoyHouston — Houston"><span class="brand-symbol" aria-hidden="true">&gt;_</span> SoyHouston<span class="brand-dot">.com</span></a>
-    <nav class="main-nav" aria-label={es ? 'Navegación principal' : 'Main navigation'}><a href="#projects">{ui.sections.projects}</a><a href="#contact">{es ? 'Contacto' : 'Contact'}</a></nav>
-    <div class="preferences"><LanguageSwitcher lang={lang}/><ThemeToggle lang={lang}/></div>
-  </header>
+  <SiteHeader lang={lang} page="home"/>
   <main id="main-content" class="wrap" tabindex="-1">
     <Hero lang={lang}/>
     <div id="projects" class="section-block"><Projects lang={lang}/></div>

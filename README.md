@@ -9,6 +9,13 @@ Bilingual Astro portfolio: Spanish at /, English at /en/. The terminal is a stat
 - Pichanga has no demo link while unavailable. Do not add Expert, Simulacro, Finanzas or Devhaus without explicit approval.
 - Abstract project artwork is decorative CSS, not a screenshot of the actual product.
 
+## Blog
+- Spanish-only section at /blog/ (index) and /blog/<slug>/ (post), built with Astro content collections (`src/content/blog/`, schema in `src/content/config.ts`).
+- New post = new `.md`/`.mdx` file in `src/content/blog/`; copy `_TEMPLATE.mdx` (files starting with `_` are not published). `draft: true` hides a post outside `npm run dev`.
+- Markdown extras: ```mermaid fences render client-side as SVG with the site theme (`src/scripts/mermaid.ts`), `> [!TIP]` / `[!LEARN]` / `[!WARNING]` / `[!NOTE]` callouts (`src/plugins/`), Shiki light/dark code and an automatic table of contents from `##`/`###`.
+- Interactive step-by-step diagrams: `<FlowDiagram spec={...} />` (`src/components/blog/flow/`), specs in `src/components/blog/diagrams/`.
+- Never publish account IDs, ARNs, endpoints, IPs, secrets or personal data; diagrams describe patterns, not real resources.
+
 ## Development
 
 documentation commands:
