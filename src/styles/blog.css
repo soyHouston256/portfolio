@@ -1114,3 +1114,9 @@
     display: block;
   }
 }
+
+/* connectors that carry 0 % in the current step */
+.fd-edge.is-off,
+.fd-edge-label.is-off {
+  opacity: .28;
+}

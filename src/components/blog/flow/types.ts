@@ -44,6 +44,8 @@ export interface FlowEdge {
 	/** Explicit orthogonal waypoints in grid units (desktop / mobile); requires sides/msides. */
 	wp?: [number, number][];
 	mwp?: [number, number][];
+	/** Place this label first and never drop it (it may sit beside the line). */
+	priority?: boolean;
 }
 
 export interface FlowPacket {
@@ -68,6 +70,10 @@ export interface FlowStep {
 	states?: Record<string, NodeState>;
 	/** Cumulative small text badges under nodes ("" clears). */
 	badges?: Record<string, string>;
+	/** Cumulative label overrides for edges, by edge id (e.g. traffic percentages). */
+	edgeLabels?: Record<string, string>;
+	/** Cumulative edge states by edge id: "off" dims a connector, "on" restores it. */
+	edgeStates?: Record<string, "off" | "on">;
 	/** Progress meter shown under the diagram (cumulative). value 0-100. */
 	meter?: { label: string; value: number; tone?: Tone };
 }

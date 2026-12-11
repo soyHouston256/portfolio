@@ -44,9 +44,9 @@ function visibleNodes(spec: FlowSpec, narrow: boolean) {
 
 function computeLayout(spec: FlowSpec, containerWidth: number): Layout {
 	const narrow = containerWidth < NARROW;
-	const colW = narrow ? 180 : 236;
-	const rowH = narrow ? 112 : 148;
-	const nodeW = narrow ? 140 : 146;
+	const colW = narrow ? 196 : 236;
+	const rowH = narrow ? 124 : 148;
+	const nodeW = narrow ? 134 : 146;
 	const nodeH = narrow ? 64 : 66;
 	const grid = (c: number, r: number): Pt => ({ x: c * colW + colW / 2, y: r * rowH + rowH / 2 });
 	const boxes = new Map<string, Box>();
@@ -86,6 +86,9 @@ class FlowDiagramElement extends HTMLElement {
 	private playing = false;
 	private runToken = 0;
 	private edges: RenderedEdge[] = [];
+	private labels = new Map<string, { g: SVGGElement; text: SVGTextElement; pill: SVGRectElement; rect: Rect; base: string }>();
+	private nodeRects: Rect[] = [];
+	private pillRects: Rect[] = [];
 	private nodeEls = new Map<string, SVGGElement>();
 	private nodeText = new Map<string, (badge: string) => void>();
 	private packetLayer: SVGGElement | null = null;
@@ -341,41 +344,76 @@ class FlowDiagramElement extends HTMLElement {
 	private renderLabels(routes: Route[], layout: Layout, layer: SVGGElement): number {
 		const placed: Rect[] = [];
 		const boxes = [...layout.boxes.values()];
+		this.nodeRects = boxes.map((b) => ({ x: b.x - b.w / 2, y: b.y - b.h / 2, w: b.w, h: b.h }));
+		this.labels.clear();
 		let hidden = 0;
-		for (const r of routes) {
+		const ordered = [...routes].sort((p, q) => Number(Boolean(q.edge.priority)) - Number(Boolean(p.edge.priority)));
+		const free = (rect: Rect, self: Route, cx: number, cy: number, w: number, h: number) => {
+			if (this.nodeRects.some((b) => rectsOverlap(rect, b, 5))) return false;
+			if (placed.some((p) => rectsOverlap(rect, p, 4))) return false;
+			return !routes.some((o) => o !== self && routeSegments(o.pts).some((os) => segHitsBox(os, { x: cx, y: cy, w: w + 4, h: h + 4 }, 0)));
+		};
+		for (const r of ordered) {
 			const label = r.edge.label;
 			if (!label) continue;
 			const g = el("g", { class: `fd-edge-label kind-${r.edge.kind ?? "flow"}`, "data-edge": `${r.edge.from}>${r.edge.to}` }, layer);
 			const text = el("text", { "text-anchor": "middle", "dominant-baseline": "central" }, g);
+			// reserve room for every text this label can show during the steps
+			const variants = new Set([label]);
+			if (r.edge.id)
+				for (const scn of this.spec.scenarios) for (const st of scn.steps) if (st.edgeLabels?.[r.edge.id]) variants.add(st.edgeLabels[r.edge.id]);
+			let tw = 0;
+			for (const v of variants) {
+				text.textContent = v;
+				tw = Math.max(tw, text.getComputedTextLength());
+			}
 			text.textContent = label;
-			const tw = text.getComputedTextLength();
 			const w = tw + 12;
 			const h = 17;
 			const segments = routeSegments(r.pts)
 				.map((s) => ({ ...s, len: Math.hypot(s.b.x - s.a.x, s.b.y - s.a.y), horiz: Math.abs(s.a.y - s.b.y) < 0.5 }))
 				.sort((p, q) => q.len - p.len);
+			const ts = [0.5, 0.38, 0.62, 0.28, 0.72, 0.2, 0.8];
 			let spot: Rect | null = null;
+			// 1) on the line
 			for (const s of segments) {
 				const need = (s.horiz ? w : h) + 14;
 				if (s.len < need) continue;
-				for (const t of [0.5, 0.38, 0.62, 0.28, 0.72, 0.2, 0.8]) {
+				for (const t of ts) {
 					const along = s.len * t;
 					const margin = (s.horiz ? w : h) / 2 + 7;
 					if (along < margin || s.len - along < margin) continue;
 					const cx = s.a.x + ((s.b.x - s.a.x) * along) / s.len;
 					const cy = s.a.y + ((s.b.y - s.a.y) * along) / s.len;
 					const rect = { x: cx - w / 2, y: cy - h / 2, w, h };
-					if (boxes.some((b) => rectsOverlap(rect, { x: b.x - b.w / 2, y: b.y - b.h / 2, w: b.w, h: b.h }, 5))) continue;
-					if (placed.some((p) => rectsOverlap(rect, p, 4))) continue;
-					// must not sit on another edge
-					const clash = routes.some(
-						(o) => o !== r && routeSegments(o.pts).some((os) => segHitsBox(os, { x: cx, y: cy, w: w + 4, h: h + 4 }, 0)),
-					);
-					if (clash) continue;
-					spot = rect;
-					break;
+					if (free(rect, r, cx, cy, w, h)) {
+						spot = rect;
+						break;
+					}
 				}
 				if (spot) break;
+			}
+			// 2) priority labels may sit right beside their line
+			if (!spot && r.edge.priority) {
+				for (const s of segments) {
+					for (const t of ts) {
+						const cx0 = s.a.x + (s.b.x - s.a.x) * t;
+						const cy0 = s.a.y + (s.b.y - s.a.y) * t;
+						for (const dir of [1, -1]) {
+							const cx = s.horiz ? cx0 : cx0 + dir * (w / 2 + 5);
+							const cy = s.horiz ? cy0 + dir * (h / 2 + 5) : cy0;
+							const rect = { x: cx - w / 2, y: cy - h / 2, w, h };
+							// beside the line: must not cover its own route either
+							const ownHit = routeSegments(r.pts).some((os) => segHitsBox(os, { x: cx, y: cy, w: w + 2, h: h + 2 }, 0));
+							if (!ownHit && free(rect, r, cx, cy, w, h)) {
+								spot = rect;
+								break;
+							}
+						}
+						if (spot) break;
+					}
+					if (spot) break;
+				}
 			}
 			if (!spot) {
 				g.remove();
@@ -383,14 +421,25 @@ class FlowDiagramElement extends HTMLElement {
 				continue;
 			}
 			placed.push(spot);
-			el("rect", { x: spot.x, y: spot.y, width: spot.w, height: spot.h, rx: h / 2, class: "fd-pill" }, g).parentNode?.insertBefore(
-				g.lastChild!,
-				text,
-			);
+			const pill = el("rect", { x: spot.x, y: spot.y, width: spot.w, height: spot.h, rx: h / 2, class: "fd-pill" });
+			g.insertBefore(pill, text);
 			text.setAttribute("x", String(spot.x + spot.w / 2));
 			text.setAttribute("y", String(spot.y + spot.h / 2 + 0.5));
+			this.labels.set(r.edge.id ?? `${r.edge.from}>${r.edge.to}`, { g, text, pill, rect: spot, base: label });
 		}
+		this.pillRects = placed;
 		return hidden;
+	}
+
+	/** Change a label's text in place, keeping its pill centred where it was placed. */
+	private setLabelText(key: string, value: string) {
+		const l = this.labels.get(key);
+		if (!l || l.text.textContent === value) return;
+		l.text.textContent = value;
+		const w = l.text.getComputedTextLength() + 12;
+		const cx = l.rect.x + l.rect.w / 2;
+		l.pill.setAttribute("x", String(cx - w / 2));
+		l.pill.setAttribute("width", String(w));
 	}
 
 	private renderNode(n: FlowNode, layout: Layout, parent: SVGGElement) {
@@ -413,7 +462,7 @@ class FlowDiagramElement extends HTMLElement {
 		if (n.kind === "gate") el("path", { class: "fd-gate-mark", d: `M${b.w - 13},5 l5,5 l-5,5 l-5,-5z` }, g);
 		const textG = el("g", { class: "fd-node-text" }, g);
 		const lines = wrapLabel(n.label, layout.narrow ? 17 : 18);
-		const maxSub = Math.floor((b.w - 12) / 6.2);
+		const maxSub = Math.floor((b.w - 10) / 6.1);
 		const sub = n.sub ? (n.sub.length > maxSub ? n.sub.slice(0, maxSub - 1) + "…" : n.sub) : "";
 		const paint = (badge: string) => {
 			textG.innerHTML = "";
@@ -513,6 +562,18 @@ class FlowDiagramElement extends HTMLElement {
 			lit.add(`${re.edge.from}>${re.edge.to}`);
 		}
 		this.querySelectorAll<SVGGElement>(".fd-edge-label").forEach((g) => g.classList.toggle("is-lit", lit.has(g.dataset.edge ?? "")));
+		const edgeLabels: Record<string, string> = {};
+		const edgeStates: Record<string, "off" | "on"> = {};
+		for (let k = 0; k <= this.index; k++) {
+			Object.assign(edgeLabels, steps[k].edgeLabels ?? {});
+			Object.assign(edgeStates, steps[k].edgeStates ?? {});
+		}
+		this.labels.forEach((l, key) => this.setLabelText(key, edgeLabels[key] ?? l.base));
+		for (const re of this.edges) {
+			const off = Boolean(re.edge.id && edgeStates[re.edge.id] === "off");
+			re.path.classList.toggle("is-off", off);
+			this.labels.get(re.edge.id ?? "")?.g.classList.toggle("is-off", off);
+		}
 
 		const meterBox = this.$("[data-meter]")!;
 		if (meter) {
@@ -568,50 +629,47 @@ class FlowDiagramElement extends HTMLElement {
 		const g = el("g", { class: `fd-packet tone-${pk.tone ?? (found.edge.kind === "rollback" ? "err" : "accent")}` }, this.packetLayer);
 		el("circle", { r: 7, class: "fd-packet-glow" }, g);
 		el("circle", { r: 4.5, class: "fd-packet-core" }, g);
-		if (pk.label) {
-			const t = el("text", { x: 0, y: -13, class: "fd-packet-label", "text-anchor": "middle" }, g);
-			t.textContent = pk.label;
-		}
-		path.classList.add("is-hot");
 		const total = path.getTotalLength();
-		const place = (t: number) => {
-			const p = path.getPointAtLength(total * t);
-			g.setAttribute("transform", `translate(${p.x},${p.y})`);
+		path.classList.add("is-hot");
+		const finish = (resolve: () => void) => {
+			g.remove();
+			path.classList.remove("is-hot");
+			resolve();
 		};
 
 		if (reducedMotion()) {
-			place(1);
-			return new Promise((resolve) => {
-				window.setTimeout(() => {
-					g.remove();
-					path.classList.remove("is-hot");
-					resolve();
-				}, 650);
-			});
+			// no travel and no floating label: a dot pulses mid-way on the connector
+			const p = path.getPointAtLength(total / 2);
+			g.setAttribute("transform", `translate(${p.x},${p.y})`);
+			return new Promise((resolve) => window.setTimeout(() => finish(resolve), 650));
 		}
 
+		let label: SVGTextElement | null = null;
+		let lw = 0;
+		if (pk.label) {
+			label = el("text", { x: 0, y: -13, class: "fd-packet-label", "text-anchor": "middle" }, g);
+			label.textContent = pk.label;
+			lw = label.getComputedTextLength() + 6;
+		}
+		// stop short of the target border and fade out on the way in
+		const end = Math.max(0, total - 16);
 		const duration = Math.max(750, Math.min(1600, total * 4));
+		const blocked = (x: number, y: number) => {
+			const r = { x: x - lw / 2, y: y - 13 - 8, w: lw, h: 14 };
+			return this.nodeRects.some((b) => rectsOverlap(r, b, 2)) || this.pillRects.some((p) => rectsOverlap(r, p, 2));
+		};
 		return new Promise((resolve) => {
 			const t0 = performance.now();
 			const frame = (now: number) => {
-				if (token !== this.runToken) {
-					g.remove();
-					path.classList.remove("is-hot");
-					resolve();
-					return;
-				}
+				if (token !== this.runToken) return finish(resolve);
 				const t = Math.min(1, (now - t0) / duration);
 				const eased = t < 0.5 ? 2 * t * t : 1 - Math.pow(-2 * t + 2, 2) / 2;
-				place(eased);
+				const p = path.getPointAtLength(end * eased);
+				g.setAttribute("transform", `translate(${p.x},${p.y})`);
+				g.style.opacity = String(t < 0.72 ? 1 : Math.max(0, 1 - (t - 0.72) / 0.28));
+				if (label) label.style.visibility = blocked(p.x, p.y) ? "hidden" : "visible";
 				if (t < 1) requestAnimationFrame(frame);
-				else {
-					g.classList.add("is-arrived");
-					window.setTimeout(() => {
-						g.remove();
-						path.classList.remove("is-hot");
-						resolve();
-					}, 160);
-				}
+				else finish(resolve);
 			};
 			requestAnimationFrame(frame);
 		});
