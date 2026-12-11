@@ -10,7 +10,7 @@ const blog = defineCollection({
 		date: z.coerce.date(),
 		updated: z.coerce.date().optional(),
 		tags: z.array(z.string()).default([]),
-		/** Series name, e.g. "Maestría UTEC". */
+		/** Series name, e.g. "Especialización MLOps · UTEC". Any number of series is supported. */
 		series: z.string().optional(),
 		/** Position inside the series (1, 2, ...). */
 		seriesOrder: z.number().int().positive().optional(),

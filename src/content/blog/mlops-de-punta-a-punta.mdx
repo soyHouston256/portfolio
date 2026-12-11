@@ -1,9 +1,9 @@
 ---
 title: "MLOps de punta a punta: de un CSV a un modelo en producción con canary"
-description: "Cómo llevamos un modelo de fuga de clientes bancarios desde datos crudos hasta una API y un batch mensual en AWS, con CI/CD por OIDC, canary de modelo con rollback automático, monitoreo de drift y tres incidentes reales contados con cifras."
+description: "Cómo llevé un modelo de fuga de clientes bancarios desde datos crudos hasta una API y un batch mensual en AWS, con CI/CD por OIDC, canary de modelo con rollback automático, monitoreo de drift y tres incidentes reales contados con cifras."
 date: 2026-12-11
 tags: ["mlops", "aws", "mlflow", "ci-cd", "github-actions", "canary", "drift"]
-series: "Maestría UTEC"
+series: "Especialización MLOps · UTEC"
 seriesOrder: 1
 readingTime: 24
 ---
@@ -11,7 +11,7 @@ readingTime: 24
 import FlowDiagram from "@/components/blog/flow/FlowDiagram.astro";
 import { prFlow, oidcFlow, onlineFlow, canaryFlow, batchFlow, trainFlow } from "@/components/blog/diagrams/mlops-bank-attrition";
 
-Este es el primer post de una serie sobre los proyectos de la Maestría en Ciencia de Datos e IA de UTEC. Empiezo por el que más me enseñó: el **trabajo integrador del curso de MLOps**, que desarrollamos como Grupo 2 junto a **Alexander Rodríguez Carreño**. La meta no era "entrenar un buen modelo", sino operar **todo su ciclo de vida** como lo haría un equipo en una empresa: datos versionados, entrenamiento reproducible, despliegues automáticos y seguros, monitoreo y la capacidad de deshacer cualquier cambio sin entrar a la consola.
+Este es el primer post de una serie sobre mis proyectos de formación en UTEC. Empiezo por el que más me enseñó: el **trabajo integrador del curso de especialidad [Machine Learning Operations (MLOps)](https://posgrado.utec.edu.pe/cursos/machine-learning-operations-mlops)** del Posgrado UTEC. La meta no era "entrenar un buen modelo", sino operar **todo su ciclo de vida** como en una empresa: datos versionados, entrenamiento reproducible, despliegues automáticos y seguros, monitoreo y la capacidad de deshacer cualquier cambio sin entrar a la consola.
 
 El post es largo y tiene diagramas que se mueven. Puedes darles **play**, avanzar paso a paso y hacer **clic en cada nodo** para ver qué hace. Ninguno muestra infraestructura real: son esquemas del patrón, sin capturas, cuentas ni endpoints (además, todo se borró después de la presentación).
 
@@ -44,7 +44,7 @@ Todo vive en AWS y está descrito como código en **CloudFormation**, en cinco s
 
 ```mermaid
 flowchart TB
-  dev([Equipo]) -->|PR| ci
+  dev([Desarrollador]) -->|PR| ci
 
   subgraph gh[GitHub]
     direction LR
@@ -89,7 +89,7 @@ flowchart TB
 
 Tres decisiones atraviesan todo el diseño:
 
-- **Un solo paquete Python** (`attrition`, con un CLI) para entrenar, puntuar en batch y servir online. La misma función de features en los tres caminos evita el *training-serving skew*: lo verificamos comparando la probabilidad de un mismo cliente por las tres vías.
+- **Un solo paquete Python** (`attrition`, con un CLI) para entrenar, puntuar en batch y servir online. La misma función de features en los tres caminos evita el *training-serving skew*: lo verifiqué comparando la probabilidad de un mismo cliente por las tres vías.
 - **Serverless donde se pueda**: Lambda para online, Fargate para batch. No hay nada encendido esperando, salvo el servidor de MLflow.
 - **Git como fuente de verdad**, también para decidir qué modelo está en producción (lo explico más abajo).
 
@@ -98,8 +98,8 @@ Tres decisiones atraviesan todo el diseño:
 El pipeline es reproducible de punta a punta con un comando del CLI. Lo que hace:
 
 - **Features (144 variables).** Cada cliente tiene seis meses de historia por variable (saldos, accesos por canal, productos, entidades financieras…). Para cada serie se calculan media, desviación, mínimo, máximo, pendiente, último sobre media, delta y meses activos. A eso se suman conteos de requerimientos (reclamos, solicitudes) por tipo y producto en la ventana.
-- **Sin `DICTAMEN`.** Esa columna es el *resultado* de un reclamo y puede no existir cuando hay que puntuar. Usarla es *leakage*. La sacamos (y esa decisión tiene su propia historia más abajo).
-- **Split 60/20/20 estratificado**, aporte de Alexander. Train para ajustar, validación para **elegir y calibrar**, test **una sola vez** para el reporte y la compuerta de calidad.
+- **Sin `DICTAMEN`.** Esa columna es el *resultado* de un reclamo y puede no existir cuando hay que puntuar. Usarla es *leakage*. La saqué (y esa decisión tiene su propia historia más abajo).
+- **Split 60/20/20 estratificado.** Train para ajustar, validación para **elegir y calibrar**, test **una sola vez** para el reporte y la compuerta de calidad.
 - **Cinco candidatos compiten**: regresión logística, Random Forest, LightGBM, HistGradientBoosting y LightGBM optimizado con Optuna. Gana el mejor AUC de validación **entre los que no sobreajustan** (diferencia train − validación ≤ 0,05).
 - **Calibración sigmoid (Platt)** sobre validación: conserva el ranking y no crea empates en el corte del top 20 %.
 
@@ -120,7 +120,7 @@ El ganador, evaluado una sola vez en test: **AUC 0,839** (Gini 0,68), **KS 0,51*
 
 ## MLflow: "MLflow propone, Git decide"
 
-Montamos **MLflow 3 autoalojado** en una EC2: base de datos local con backup a S3 cada 15 minutos, artifacts en S3 y autenticación básica con las credenciales en Secrets Manager. Cada entrenamiento es un run con sus runs anidados (uno por candidato), parámetros, métricas, gráficos y el hash de la versión de datos.
+Monté **MLflow 3 autoalojado** en una EC2: base de datos local con backup a S3 cada 15 minutos, artifacts en S3 y autenticación básica con las credenciales en Secrets Manager. Cada entrenamiento es un run con sus runs anidados (uno por candidato), parámetros, métricas, gráficos y el hash de la versión de datos.
 
 El registry usa **aliases**: si el modelo nuevo pasa la compuerta (AUC ≥ 0,70, KS ≥ 0,30, ECE ≤ 0,05, sin sobreajuste y mejor que el champion), queda como `@challenger`.
 
@@ -141,13 +141,13 @@ Al principio, la API cargaba `models:/bank-attrition@champion` al arrancar. Func
 Promover un modelo es un **PR que cambia un número**. Revertir es **revertir el PR**. El mismo archivo lleva el umbral de calidad del canary, porque ese umbral depende del modelo: si cambias de modelo, recalculas su línea base en el mismo PR.
 
 > [!LEARN]
-> Un alias mutable es cómodo para experimentar y peligroso para producción. Fijar la versión en Git nos dio auditoría (quién, cuándo, por qué), revisión y, sobre todo, que **cambiar de modelo pase por el mismo canary que cambiar código**.
+> Un alias mutable es cómodo para experimentar y peligroso para producción. Fijar la versión en Git me dio auditoría (quién, cuándo, por qué), revisión y, sobre todo, que **cambiar de modelo pase por el mismo canary que cambiar código**.
 
 ## CI/CD y versionado
 
 ### Trunk-based, Conventional Commits y release-please
 
-La guía del curso sugería gitflow. Elegimos **trunk-based**, y lo justificamos en el informe: un único `master` siempre desplegable, ramas cortas y PRs pequeños. Con un equipo chico y despliegue continuo, sincronizar `develop`, `release/*` y `hotfix/*` solo agrega merges y conflictos.
+La guía del curso sugería gitflow. Elegí **trunk-based**, y lo justifiqué en el informe: un único `master` siempre desplegable, ramas cortas y PRs pequeños. Con PRs pequeños y despliegue continuo, sincronizar `develop`, `release/*` y `hotfix/*` solo agrega merges y conflictos.
 
 ```mermaid
 ---
@@ -170,7 +170,7 @@ gitGraph
   commit id: "chore: release 1.3.0" tag: "v1.3.0"
 ```
 
-Los títulos de PR siguen **Conventional Commits** (un workflow lo valida) y, como se hace *squash merge*, ese título se vuelve el commit. **release-please** los lee y mantiene abierto un PR de release con el CHANGELOG y la versión: `feat` sube MINOR, `fix` sube PATCH y `!` sube MAJOR. Así pasamos de **v1.0.0 a v1.3.0** sin escribir una nota de versión a mano. Ese PR lo abre una **GitHub App** propia (un bot), porque los PRs creados con el `GITHUB_TOKEN` por defecto no disparan CI.
+Los títulos de PR siguen **Conventional Commits** (un workflow lo valida) y, como se hace *squash merge*, ese título se vuelve el commit. **release-please** los lee y mantiene abierto un PR de release con el CHANGELOG y la versión: `feat` sube MINOR, `fix` sube PATCH y `!` sube MAJOR. Así pasé de **v1.0.0 a v1.3.0** sin escribir una nota de versión a mano. Ese PR lo abre una **GitHub App** propia (un bot), porque los PRs creados con el `GITHUB_TOKEN` por defecto no disparan CI.
 
 <FlowDiagram spec={prFlow} />
 
@@ -226,7 +226,7 @@ Cada predicción escribe **una línea de log en formato EMF** (Embedded Metric F
 
 Cuando cambia el código **o el modelo**, CloudFormation publica una versión nueva de la Lambda y **CodeDeploy** hace un canary: **10 % del tráfico durante 10 minutos** y, si nada falla, 100 %. Para que cambiar *solo* el modelo también dispare el canary, la descripción de la versión de Lambda incluye la versión del modelo: si cambia, hay versión nueva.
 
-Las alarmas clásicas (errores, 5xx) detectan un modelo **roto**. Pero un modelo **malo** responde `200 OK` y puede, por ejemplo, marcar como "alto riesgo" a la mitad de la cartera. Por eso agregamos una tercera alarma de **calidad**:
+Las alarmas clásicas (errores, 5xx) detectan un modelo **roto**. Pero un modelo **malo** responde `200 OK` y puede, por ejemplo, marcar como "alto riesgo" a la mitad de la cartera. Por eso agregué una tercera alarma de **calidad**:
 
 - Métrica: proporción de predicciones en segmento alto (`HighRisk`) **solo de la versión nueva**, gracias a la dimensión `ModelVersion`.
 - Umbral: línea base del modelo × ~1,75. Para la v2, ~13 % en test → **0,23**.
@@ -312,7 +312,7 @@ Además del PSI al puntuar, cuando llegan las etiquetas reales se evalúa **perf
 
 ### 1. Quitar el leakage de DICTAMEN: de v1 a v2 con un canary real
 
-La **v1** (HistGradientBoosting) usaba `DICTAMEN`, el resultado de un reclamo. Funcionaba, pero en producción ese dato puede no existir al momento de puntuar. Entrenamos una **v2** sin esa columna (LightGBM + Optuna) con el workflow de entrenamiento en GitHub Actions y la promovimos con un PR que cambió `config/model.json` de `"1"` a `"2"` y el umbral a `0.23`.
+La **v1** (HistGradientBoosting) usaba `DICTAMEN`, el resultado de un reclamo. Funcionaba, pero en producción ese dato puede no existir al momento de puntuar. Entrené una **v2** sin esa columna (LightGBM + Optuna) con el workflow de entrenamiento en GitHub Actions y la promoví con un PR que cambió `config/model.json` de `"1"` a `"2"` y el umbral a `0.23`.
 
 | | v1 (con DICTAMEN) | v2 (sin DICTAMEN) |
 |---|---:|---:|
@@ -355,9 +355,9 @@ Qué pasó, en orden:
 - La versión nueva no tenía ningún entorno caliente. Las primeras requests del 10 % pagaron el **cold start completo**: importar el stack científico desde una imagen recién descargada (el *init* agotó sus **10 s**) y descargar el modelo desde MLflow.
 - **5 requests** llegaron al timeout de **29 s** (el máximo, por el límite de integración de API Gateway). Eso fue ~**1 %** de las ~490 requests de ese minuto.
 - La alarma de errores pasó a ALARM y CodeDeploy revirtió en ~2 s, unos **100 s** después de empezar. CloudFormation revirtió el stack y el CD quedó en rojo.
-- Una vez caliente, esa misma versión respondía **200 en ~35 ms**. Revertimos una versión sana.
+- Una vez caliente, esa misma versión respondía **200 en ~35 ms**. Se revirtió una versión sana.
 
-Lo escribimos como **postmortem blameless** y la corrección fue un **hook `BeforeAllowTraffic`** de CodeDeploy:
+Lo documenté como **postmortem blameless** y la corrección fue un **hook `BeforeAllowTraffic`** de CodeDeploy:
 
 1. Antes de mover tráfico, el hook lee la versión destino del deployment y la invoca **directo** (no el alias), con `{"warmup": true}`. Así, los errores del calentamiento no cuentan en las alarmas ni ensucian la métrica de calidad.
 2. La Lambda carga el modelo en un hilo y responde **antes de su propio timeout** con `model_loaded: true/false`. Si todavía no cargó, no muere: la siguiente invocación sigue esperando la misma carga.
@@ -368,9 +368,9 @@ Verificado en el siguiente despliegue: el hook calentó la versión nueva en **7
 > [!LEARN]
 > **Un canary sin precalentamiento mide el cold start, no la versión nueva.** La alarma hizo lo correcto con la información que tenía. Y lo que la herramienta de la demo hacía "a mano" (precalentar) tenía que estar en el camino automático.
 
-### 3. Drift sin degradación: PSI 0,41 con AUC estable, y no reentrenamos
+### 3. Drift sin degradación: PSI 0,41 con AUC estable, y no reentrené
 
-Simulamos varios meses de operación con lotes nuevos. En **enero de 2025** el batch encendió todo: la proporción de clientes de **provincia saltó de ~40 % a 69 %** y el PSI de esa variable llegó a **0,41** frente al entrenamiento (crítico es > 0,25). El canal digital 2 también se movió (PSI 0,26 en febrero).
+Simulé varios meses de operación con lotes nuevos. En **enero de 2025** el batch encendió todo: la proporción de clientes de **provincia saltó de ~40 % a 69 %** y el PSI de esa variable llegó a **0,41** frente al entrenamiento (crítico es > 0,25). El canal digital 2 también se movió (PSI 0,26 en febrero).
 
 ```mermaid
 xychart-beta
@@ -406,7 +406,7 @@ Decisión con evidencia: **hay drift de entradas, no degradación del modelo. No
 - **Las alarmas de errores no detectan modelos malos.** Hace falta al menos una métrica de calidad por versión.
 - **El PSI necesita compañía.** Sin etiquetas ni métricas de performance, una alarma de drift empuja a reentrenar de más.
 - **Dimensiona el tracking server.** MLflow en una t3.small se quedó sin memoria (OOM); el servidor de experimentos también es infraestructura.
-- **Postmortems blameless.** Escribir el incidente con su línea de tiempo nos llevó directo a la corrección correcta, en lugar de "subir el timeout".
+- **Postmortems blameless.** Escribir el incidente con su línea de tiempo me llevó directo a la corrección correcta, en lugar de "subir el timeout".
 
 ## Consejos para replicarlo
 
@@ -429,19 +429,19 @@ Decisión con evidencia: **hay drift de entradas, no degradación del modelo. No
 > Fuerza un rollback antes de la demo. Un canary que nunca viste revertir es una hipótesis, no una red de seguridad.
 
 > [!NOTE]
-> Si tu cuenta es compartida (como la del curso), filtra el Budget por un tag de costos del proyecto. El nuestro medía toda la cuenta y saltaba por recursos de otros equipos.
+> Si tu cuenta es compartida (como la del curso), filtra el Budget por un tag de costos del proyecto. El mío medía toda la cuenta y saltaba por recursos de otros proyectos.
 
-## Brechas y qué mejoraríamos
+## Brechas y qué mejoraría
 
 Siendo honesto, esto quedó pendiente o se puede hacer mejor:
 
 - **No hay alarma de "colapso hacia bajo".** La alarma de calidad detecta un modelo que marca *de más*; uno que de pronto marca a todos como "bajo riesgo" pasaría el canary.
-- **No hay alarma sobre el PSI del score**, solo sobre el máximo de las entradas. En la historia 3 fue el score el que nos tranquilizó, y lo miramos a mano.
-- **No capturamos los inputs online.** El drift se mide en el batch; la API no guarda lo que recibe, así que no podemos medir drift online.
+- **No hay alarma sobre el PSI del score**, solo sobre el máximo de las entradas. En la historia 3 fue el score el que me tranquilizó, y lo miré a mano.
+- **No capturo los inputs online.** El drift se mide en el batch; la API no guarda lo que recibe, así que no se puede medir drift online.
 - **La alarma de calidad mide distribución, no exactitud.** Las etiquetas llegan meses después; detecta modelos descalibrados o rotos, no una pérdida sutil de AUC.
 - **Cold start por escalado.** El hook calienta al desplegar, pero un entorno nuevo por aumento de tráfico todavía lo paga. *Provisioned concurrency* lo resuelve, con costo fijo.
 - **MLflow en una sola EC2**, sin alta disponibilidad.
-- **Feature Store bloqueado.** Implementamos SageMaker Feature Store (código y CloudFormation), pero la cuenta compartida tenía cuota de 0 *feature groups*. Hoy la API recibe la historia del cliente en el JSON; en producción la leería de un store online.
+- **Feature Store bloqueado.** Implementé SageMaker Feature Store (código y CloudFormation), pero la cuenta compartida tenía cuota de 0 *feature groups*. Hoy la API recibe la historia del cliente en el JSON; en producción la leería de un store online.
 - **Sin *branch protection* forzada.** En el plan gratuito de GitHub para repos privados no se pueden exigir checks ni revisores: "solo por PR con CI verde" se cumplió por disciplina, no por la plataforma.
 - **Ofertas por reglas.** El siguiente paso natural es un modelo de *uplift* que elija la oferta con mayor probabilidad de retener a cada cliente, validado con un grupo de control.
 
@@ -457,7 +457,7 @@ Con todo encendido, el proyecto costaba **~1,2 USD por día**. La estimación me
 | MLflow en EC2 | Se apaga entre sesiones de trabajo. |
 | Budget + alarmas | Aviso por correo antes de sorpresas. |
 
-El 11/12/2026, un día después de la presentación, corrimos el **teardown** con un script en orden inverso de dependencias (`online → batch → feature-store → mlflow → base`, vaciando ECR y S3 antes de borrar). Por eso no hay demo pública: la infraestructura ya no existe, y eso también es parte de operar bien.
+El 11/12/2026, un día después de la presentación, corrí el **teardown** con un script en orden inverso de dependencias (`online → batch → feature-store → mlflow → base`, vaciando ECR y S3 antes de borrar). Por eso no hay demo pública: la infraestructura ya no existe, y eso también es parte de operar bien.
 
 ```bash title="Teardown en orden de dependencias"
 make teardown-all   # online -> batch -> feature-store -> mlflow -> base (pide confirmación)
@@ -465,4 +465,4 @@ make teardown-all   # online -> batch -> feature-store -> mlflow -> base (pide c
 
 ---
 
-**Créditos.** Proyecto del Grupo 2 del curso de MLOps de la Maestría en Ciencia de Datos e IA de UTEC, desarrollado con **Alexander Rodríguez Carreño**. Si estás armando algo parecido y quieres comparar notas, escríbeme desde la [página principal](/#contact).
+**Contexto.** Trabajo integrador del curso de especialidad [Machine Learning Operations (MLOps)](https://posgrado.utec.edu.pe/cursos/machine-learning-operations-mlops) del Posgrado UTEC, por Max Houston Ramirez Martel. Si estás armando algo parecido y quieres comparar notas, escríbeme desde la [página principal](/#contact).

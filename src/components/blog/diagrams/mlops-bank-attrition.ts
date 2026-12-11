@@ -793,14 +793,14 @@ export const batchFlow: FlowSpec = {
 		{
 			id: "sns",
 			label: "SNS",
-			sub: "email al equipo",
+			sub: "email de alerta",
 			c: 4,
 			r: 2,
 			detail: "Tópico de alertas compartido por todas las alarmas (online, batch, MLflow) y por el Budget.",
 		},
 		{
 			id: "team",
-			label: "Equipo",
+			label: "Responsable",
 			sub: "¿reentrenar?",
 			c: 4,
 			r: 1,
@@ -927,7 +927,7 @@ export const trainFlow: FlowSpec = {
 			sub: "estratificado",
 			c: 2,
 			r: 0,
-			detail: "Train para ajustar, valid para elegir y calibrar, test <strong>una sola vez</strong> para el reporte y la compuerta. Aporte de Alexander Rodríguez Carreño (PR #28).",
+			detail: "Train para ajustar, valid para elegir y calibrar, test <strong>una sola vez</strong> para el reporte y la compuerta.",
 		},
 		{
 			id: "models",
