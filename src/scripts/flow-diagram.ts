@@ -1,28 +1,28 @@
 /**
  * <flow-diagram>: client side of FlowDiagram.astro.
- * Builds the SVG from the embedded JSON spec, animates "packets" along edges and
- * drives the step-by-step playback (play/pause, prev/next, dots, scenarios).
- * Respects prefers-reduced-motion (no travel animation, no autoplay).
+ * Builds the SVG from the embedded JSON spec (orthogonal routing in flow-router.ts),
+ * animates "packets" along the routed edges and drives the step-by-step playback
+ * (play/pause, prev/next, dots, scenarios). Respects prefers-reduced-motion.
  */
 import type { FlowEdge, FlowNode, FlowPacket, FlowScenario, FlowSpec, FlowStep, NodeState } from "@/components/blog/flow/types";
+import { routeAll, roundedPath, routeSegments, segHitsBox, type Box, type Pt, type Route } from "./flow-router";
 
 const SVG_NS = "http://www.w3.org/2000/svg";
-const NARROW = 620; // px of container width below which the grid is transposed
-
-interface Box {
-	x: number;
-	y: number;
-	w: number;
-	h: number;
-}
+const NARROW = 620; // px of container width below which the 2-column layout is used
 
 interface Layout {
 	narrow: boolean;
-	width: number;
-	height: number;
 	nodeW: number;
 	nodeH: number;
+	colW: number;
+	rowH: number;
 	boxes: Map<string, Box>;
+	grid: (c: number, r: number) => Pt;
+}
+
+interface RenderedEdge {
+	edge: FlowEdge;
+	path: SVGPathElement;
 }
 
 const reducedMotion = () => window.matchMedia("(prefers-reduced-motion: reduce)").matches;
@@ -38,64 +38,24 @@ function el<K extends keyof SVGElementTagNameMap>(
 	return node;
 }
 
+function visibleNodes(spec: FlowSpec, narrow: boolean) {
+	return spec.nodes.filter((n) => !(narrow && n.hideMobile));
+}
+
 function computeLayout(spec: FlowSpec, containerWidth: number): Layout {
 	const narrow = containerWidth < NARROW;
-	const maxC = Math.max(...spec.nodes.map((n) => n.c));
-	const maxR = Math.max(...spec.nodes.map((n) => n.r));
-	const pad = 16;
+	const colW = narrow ? 180 : 236;
+	const rowH = narrow ? 112 : 148;
+	const nodeW = narrow ? 140 : 146;
+	const nodeH = narrow ? 64 : 66;
+	const grid = (c: number, r: number): Pt => ({ x: c * colW + colW / 2, y: r * rowH + rowH / 2 });
 	const boxes = new Map<string, Box>();
-	if (!narrow) {
-		const colW = 178;
-		const rowH = 118;
-		const nodeW = 150;
-		const nodeH = 58;
-		for (const n of spec.nodes) {
-			boxes.set(n.id, { x: pad + n.c * colW + colW / 2, y: pad + n.r * rowH + rowH / 2, w: nodeW, h: nodeH });
-		}
-		return { narrow, width: (maxC + 1) * colW + pad * 2, height: (maxR + 1) * rowH + pad * 2, nodeW, nodeH, boxes };
+	for (const n of visibleNodes(spec, narrow)) {
+		const [c, r] = narrow ? (n.m ?? [n.r, n.c]) : [n.c, n.r];
+		const p = grid(c, r);
+		boxes.set(n.id, { x: p.x, y: p.y, w: nodeW, h: nodeH });
 	}
-	const colW = 156;
-	const rowH = 98;
-	const nodeW = 138;
-	const nodeH = 56;
-	for (const n of spec.nodes) {
-		boxes.set(n.id, { x: pad + n.r * colW + colW / 2, y: pad + n.c * rowH + rowH / 2, w: nodeW, h: nodeH });
-	}
-	return { narrow, width: (maxR + 1) * colW + pad * 2, height: (maxC + 1) * rowH + pad * 2, nodeW, nodeH, boxes };
-}
-
-/** Point where the segment from the box center towards (tx,ty) leaves the box (+margin). */
-function exitPoint(b: Box, tx: number, ty: number, margin = 5): [number, number] {
-	const dx = tx - b.x;
-	const dy = ty - b.y;
-	if (dx === 0 && dy === 0) return [b.x, b.y];
-	const hw = b.w / 2 + margin;
-	const hh = b.h / 2 + margin;
-	const s = Math.min(dx !== 0 ? hw / Math.abs(dx) : Infinity, dy !== 0 ? hh / Math.abs(dy) : Infinity);
-	return [b.x + dx * s, b.y + dy * s];
-}
-
-function edgeGeometry(e: FlowEdge, layout: Layout): { d: string; mid: [number, number] } {
-	const a = layout.boxes.get(e.from)!;
-	const b = layout.boxes.get(e.to)!;
-	const curve = e.curve ?? 0;
-	if (!curve) {
-		const [x1, y1] = exitPoint(a, b.x, b.y);
-		const [x2, y2] = exitPoint(b, a.x, a.y, 9);
-		return { d: `M${x1},${y1} L${x2},${y2}`, mid: [(x1 + x2) / 2, (y1 + y2) / 2] };
-	}
-	const mx = (a.x + b.x) / 2;
-	const my = (a.y + b.y) / 2;
-	const len = Math.hypot(b.x - a.x, b.y - a.y);
-	// In the transposed layout the bend flips side so it stays visually consistent.
-	const k = curve * len * (layout.narrow ? -1 : 1);
-	const cx = mx + (-(b.y - a.y) / len) * k;
-	const cy = my + ((b.x - a.x) / len) * k;
-	const [x1, y1] = exitPoint(a, cx, cy);
-	const [x2, y2] = exitPoint(b, cx, cy, 9);
-	const midX = 0.25 * x1 + 0.5 * cx + 0.25 * x2;
-	const midY = 0.25 * y1 + 0.5 * cy + 0.25 * y2;
-	return { d: `M${x1},${y1} Q${cx},${cy} ${x2},${y2}`, mid: [midX, midY] };
+	return { narrow, nodeW, nodeH, colW, rowH, boxes, grid };
 }
 
 function wrapLabel(text: string, max: number): string[] {
@@ -110,15 +70,24 @@ function wrapLabel(text: string, max: number): string[] {
 	return lines.slice(0, 2);
 }
 
+interface Rect {
+	x: number;
+	y: number;
+	w: number;
+	h: number;
+}
+const rectsOverlap = (a: Rect, b: Rect, pad = 0) =>
+	a.x < b.x + b.w + pad && a.x + a.w + pad > b.x && a.y < b.y + b.h + pad && a.y + a.h + pad > b.y;
+
 class FlowDiagramElement extends HTMLElement {
 	private spec!: FlowSpec;
 	private scenario!: FlowScenario;
 	private index = 0;
 	private playing = false;
 	private runToken = 0;
-	private edgePaths = new Map<string, SVGPathElement>();
+	private edges: RenderedEdge[] = [];
 	private nodeEls = new Map<string, SVGGElement>();
-	private badgeEls = new Map<string, SVGTextElement>();
+	private nodeText = new Map<string, (badge: string) => void>();
 	private packetLayer: SVGGElement | null = null;
 	private selected: string | null = null;
 	private autoplayed = false;
@@ -298,66 +267,130 @@ class FlowDiagramElement extends HTMLElement {
 		});
 	}
 
+
 	/* ---------------- rendering ---------------- */
 
 	private render() {
 		const stage = this.$("[data-stage]")!;
 		const layout = computeLayout(this.spec, this.stageWidth());
 		stage.innerHTML = "";
-		this.edgePaths.clear();
+		this.edges = [];
 		this.nodeEls.clear();
-		this.badgeEls.clear();
+		this.nodeText.clear();
 
-		const svg = el("svg", {
-			viewBox: `0 0 ${layout.width} ${layout.height}`,
-			class: "fd-svg",
-			role: "img",
-			"aria-label": `Diagrama: ${this.spec.title}`,
-		});
-		svg.style.maxWidth = `${Math.round(layout.width * (layout.narrow ? 1.15 : 1.1))}px`;
+		const svg = el("svg", { class: "fd-svg", role: "img", "aria-label": `Diagrama: ${this.spec.title}` });
+		stage.appendChild(svg); // in the DOM early so text can be measured
 		const defs = el("defs", {}, svg);
-		const marker = el(
-			"marker",
-			{ id: `${this.spec.id}-arrow`, viewBox: "0 0 10 10", refX: 8, refY: 5, markerWidth: 7, markerHeight: 7, orient: "auto-start-reverse" },
-			defs,
-		);
-		el("path", { d: "M0,0 L10,5 L0,10 z", class: "fd-arrowhead" }, marker);
+		for (const state of ["idle", "active", "err"]) {
+			const marker = el(
+				"marker",
+				{
+					id: `${this.spec.id}-arrow-${state}`,
+					viewBox: "0 0 10 10",
+					refX: 10,
+					refY: 5,
+					markerWidth: 9,
+					markerHeight: 9,
+					markerUnits: "userSpaceOnUse",
+					orient: "auto",
+				},
+				defs,
+			);
+			el("path", { d: "M0,0.6 L10,5 L0,9.4 z", class: `fd-arrowhead is-${state}` }, marker);
+		}
 
 		const edgeLayer = el("g", { class: "fd-edges" }, svg);
 		const labelLayer = el("g", { class: "fd-edge-labels" }, svg);
-		for (const e of this.spec.edges) {
-			const { d, mid } = edgeGeometry(e, layout);
+		const nodeLayer = el("g", { class: "fd-nodes" }, svg);
+		this.packetLayer = el("g", { class: "fd-packets", "aria-hidden": "true" }, svg);
+
+		const edges = this.spec.edges.filter((e) => layout.boxes.has(e.from) && layout.boxes.has(e.to));
+		const routes = routeAll(edges, layout.boxes, layout.narrow, layout.grid);
+		for (const r of routes) {
+			const kind = r.edge.kind ?? "flow";
 			const path = el(
 				"path",
-				{ d, class: `fd-edge${e.dashed ? " is-dashed" : ""}`, "marker-end": `url(#${this.spec.id}-arrow)` },
+				{ d: roundedPath(r.pts), class: `fd-edge kind-${kind}`, "data-edge": `${r.edge.from}>${r.edge.to}` },
 				edgeLayer,
 			);
-			this.edgePaths.set(`${e.from}>${e.to}`, path);
-			if (e.label && !layout.narrow) {
-				const a = layout.boxes.get(e.from)!;
-				const b = layout.boxes.get(e.to)!;
-				let x = mid[0];
-				let y = mid[1] - 6;
-				let anchor = "middle";
-				if (!e.curve && Math.abs(a.y - b.y) < 2) {
-					// Horizontal neighbours: the gap is narrow, so the label sits above the boxes.
-					y = Math.min(a.y - a.h / 2, b.y - b.h / 2) - 7;
-				} else if (!e.curve && Math.abs(a.x - b.x) < 2) {
-					x = mid[0] + 8;
-					y = mid[1] + 4;
-					anchor = "start";
-				}
-				const t = el("text", { x, y, class: "fd-edge-label", "text-anchor": anchor }, labelLayer);
-				t.textContent = e.label;
-			}
+			this.edges.push({ edge: r.edge, path });
+			this.setEdgeState(path, kind, "idle");
 		}
 
-		const nodeLayer = el("g", { class: "fd-nodes" }, svg);
-		for (const n of this.spec.nodes) this.renderNode(n, layout, nodeLayer);
+		for (const n of visibleNodes(this.spec, layout.narrow)) this.renderNode(n, layout, nodeLayer);
+		const hidden = this.renderLabels(routes, layout, labelLayer);
+		svg.dataset.hiddenLabels = String(hidden);
 
-		this.packetLayer = el("g", { class: "fd-packets", "aria-hidden": "true" }, svg);
-		stage.appendChild(svg);
+		// viewBox = content bounds + margin
+		const bb = svg.getBBox();
+		const m = 10;
+		const vb = { x: Math.floor(bb.x - m), y: Math.floor(bb.y - m), w: Math.ceil(bb.width + m * 2), h: Math.ceil(bb.height + m * 2) };
+		svg.setAttribute("viewBox", `${vb.x} ${vb.y} ${vb.w} ${vb.h}`);
+		svg.style.maxWidth = `${Math.round(vb.w * (layout.narrow ? 1.1 : 1))}px`;
 		if (this.selected) this.showDetail(this.selected, false);
+	}
+
+	private setEdgeState(path: SVGPathElement, kind: string, state: "idle" | "active" | "err") {
+		const marker = kind === "rollback" && state === "idle" ? "err" : state;
+		path.setAttribute("marker-end", `url(#${this.spec.id}-arrow-${marker})`);
+		path.classList.toggle("is-lit", state !== "idle");
+		path.classList.toggle("is-err", state === "err");
+	}
+
+	/** Pill labels on the longest free stretch of each route; returns how many could not be placed. */
+	private renderLabels(routes: Route[], layout: Layout, layer: SVGGElement): number {
+		const placed: Rect[] = [];
+		const boxes = [...layout.boxes.values()];
+		let hidden = 0;
+		for (const r of routes) {
+			const label = r.edge.label;
+			if (!label) continue;
+			const g = el("g", { class: `fd-edge-label kind-${r.edge.kind ?? "flow"}`, "data-edge": `${r.edge.from}>${r.edge.to}` }, layer);
+			const text = el("text", { "text-anchor": "middle", "dominant-baseline": "central" }, g);
+			text.textContent = label;
+			const tw = text.getComputedTextLength();
+			const w = tw + 12;
+			const h = 17;
+			const segments = routeSegments(r.pts)
+				.map((s) => ({ ...s, len: Math.hypot(s.b.x - s.a.x, s.b.y - s.a.y), horiz: Math.abs(s.a.y - s.b.y) < 0.5 }))
+				.sort((p, q) => q.len - p.len);
+			let spot: Rect | null = null;
+			for (const s of segments) {
+				const need = (s.horiz ? w : h) + 14;
+				if (s.len < need) continue;
+				for (const t of [0.5, 0.38, 0.62, 0.28, 0.72, 0.2, 0.8]) {
+					const along = s.len * t;
+					const margin = (s.horiz ? w : h) / 2 + 7;
+					if (along < margin || s.len - along < margin) continue;
+					const cx = s.a.x + ((s.b.x - s.a.x) * along) / s.len;
+					const cy = s.a.y + ((s.b.y - s.a.y) * along) / s.len;
+					const rect = { x: cx - w / 2, y: cy - h / 2, w, h };
+					if (boxes.some((b) => rectsOverlap(rect, { x: b.x - b.w / 2, y: b.y - b.h / 2, w: b.w, h: b.h }, 5))) continue;
+					if (placed.some((p) => rectsOverlap(rect, p, 4))) continue;
+					// must not sit on another edge
+					const clash = routes.some(
+						(o) => o !== r && routeSegments(o.pts).some((os) => segHitsBox(os, { x: cx, y: cy, w: w + 4, h: h + 4 }, 0)),
+					);
+					if (clash) continue;
+					spot = rect;
+					break;
+				}
+				if (spot) break;
+			}
+			if (!spot) {
+				g.remove();
+				hidden++;
+				continue;
+			}
+			placed.push(spot);
+			el("rect", { x: spot.x, y: spot.y, width: spot.w, height: spot.h, rx: h / 2, class: "fd-pill" }, g).parentNode?.insertBefore(
+				g.lastChild!,
+				text,
+			);
+			text.setAttribute("x", String(spot.x + spot.w / 2));
+			text.setAttribute("y", String(spot.y + spot.h / 2 + 0.5));
+		}
+		return hidden;
 	}
 
 	private renderNode(n: FlowNode, layout: Layout, parent: SVGGElement) {
@@ -376,26 +409,29 @@ class FlowDiagramElement extends HTMLElement {
 		);
 		el("rect", { class: "fd-halo", x: -5, y: -5, width: b.w + 10, height: b.h + 10, rx: 13 }, g);
 		el("rect", { class: "fd-box", width: b.w, height: b.h, rx: n.kind === "actor" ? b.h / 2 : 9 }, g);
-		if (n.kind === "store") el("line", { class: "fd-store-line", x1: 8, x2: b.w - 8, y1: 9, y2: 9 }, g);
-		if (n.kind === "gate") el("path", { class: "fd-gate-mark", d: `M${b.w - 16},6 l7,7 l-7,7 l-7,-7z` }, g);
-		const maxChars = layout.narrow ? 16 : 18;
-		const lines = wrapLabel(n.label, maxChars);
-		const hasSub = Boolean(n.sub);
-		const lineH = 15;
-		const blockH = lines.length * lineH + (hasSub ? 13 : 0);
-		let y = b.h / 2 - blockH / 2 + 11;
-		for (const line of lines) {
-			const t = el("text", { x: b.w / 2, y, class: "fd-label", "text-anchor": "middle" }, g);
-			t.textContent = line;
-			y += lineH;
-		}
-		if (n.sub) {
-			const maxSub = Math.floor((b.w - 10) / 6.3);
-			const s = el("text", { x: b.w / 2, y: y - 1, class: "fd-node-sub", "text-anchor": "middle" }, g);
-			s.textContent = n.sub.length > maxSub ? n.sub.slice(0, maxSub - 1) + "…" : n.sub;
-		}
-		const badge = el("text", { x: b.w / 2, y: b.h + 15, class: "fd-badge", "text-anchor": "middle" }, g);
-		this.badgeEls.set(n.id, badge);
+		if (n.kind === "store") el("line", { class: "fd-store-line", x1: 10, x2: b.w - 10, y1: 7, y2: 7 }, g);
+		if (n.kind === "gate") el("path", { class: "fd-gate-mark", d: `M${b.w - 13},5 l5,5 l-5,5 l-5,-5z` }, g);
+		const textG = el("g", { class: "fd-node-text" }, g);
+		const lines = wrapLabel(n.label, layout.narrow ? 17 : 18);
+		const maxSub = Math.floor((b.w - 12) / 6.2);
+		const sub = n.sub ? (n.sub.length > maxSub ? n.sub.slice(0, maxSub - 1) + "…" : n.sub) : "";
+		const paint = (badge: string) => {
+			textG.innerHTML = "";
+			const rows: { text: string; cls: string; h: number }[] = [
+				...lines.map((t) => ({ text: t, cls: "fd-label", h: 15 })),
+				...(sub ? [{ text: sub, cls: "fd-node-sub", h: 13 }] : []),
+				...(badge ? [{ text: badge, cls: "fd-badge", h: 13 }] : []),
+			];
+			const total = rows.reduce((acc, r) => acc + r.h, 0);
+			let y = b.h / 2 - total / 2;
+			for (const row of rows) {
+				const t = el("text", { x: b.w / 2, y: y + row.h / 2, class: row.cls, "text-anchor": "middle", "dominant-baseline": "central" }, textG);
+				t.textContent = row.text;
+				y += row.h;
+			}
+		};
+		paint("");
+		this.nodeText.set(n.id, paint);
 
 		const open = () => this.showDetail(n.id, true);
 		g.addEventListener("click", open);
@@ -466,11 +502,17 @@ class FlowDiagramElement extends HTMLElement {
 			g.classList.toggle("is-dim", focus.size > 0 && !focus.has(id) && !states[id]);
 			for (const s of ["ok", "err", "warn", "off"]) g.classList.toggle(`is-${s}`, states[id] === s);
 		});
-		this.badgeEls.forEach((t, id) => {
-			t.textContent = badges[id] ?? "";
-		});
-		this.edgePaths.forEach((p) => p.classList.remove("is-hot", "is-lit"));
-		for (const pk of step.packets ?? []) this.findEdge(pk)?.path.classList.add("is-lit");
+		this.nodeText.forEach((paint, id) => paint(badges[id] ?? ""));
+		// only this step's connectors are highlighted
+		for (const re of this.edges) this.setEdgeState(re.path, re.edge.kind ?? "flow", "idle");
+		const lit = new Set<string>();
+		for (const pk of step.packets ?? []) {
+			const re = this.findEdge(pk);
+			if (!re) continue;
+			this.setEdgeState(re.path, re.edge.kind ?? "flow", pk.tone === "err" || re.edge.kind === "rollback" ? "err" : "active");
+			lit.add(`${re.edge.from}>${re.edge.to}`);
+		}
+		this.querySelectorAll<SVGGElement>(".fd-edge-label").forEach((g) => g.classList.toggle("is-lit", lit.has(g.dataset.edge ?? "")));
 
 		const meterBox = this.$("[data-meter]")!;
 		if (meter) {
@@ -498,12 +540,13 @@ class FlowDiagramElement extends HTMLElement {
 		this.$<HTMLButtonElement>('[data-action="next"]')!.disabled = this.index === steps.length - 1;
 	}
 
-	private findEdge(pk: FlowPacket): { path: SVGPathElement; reverse: boolean } | null {
-		const fwd = this.edgePaths.get(`${pk.from}>${pk.to}`);
-		if (fwd) return { path: fwd, reverse: false };
-		const rev = this.edgePaths.get(`${pk.to}>${pk.from}`);
-		if (rev) return { path: rev, reverse: true };
-		return null;
+	/** Packets travel along an edge in its own direction. `via` picks a specific edge id. */
+	private findEdge(pk: FlowPacket): RenderedEdge | null {
+		if (pk.via) return this.edges.find((e) => e.edge.id === pk.via) ?? null;
+		const matches = this.edges.filter((e) => e.edge.from === pk.from && e.edge.to === pk.to);
+		if (!matches.length) return null;
+		if (pk.tone === "err") return matches.find((e) => e.edge.kind === "rollback") ?? matches[0];
+		return matches.find((e) => e.edge.kind !== "rollback") ?? matches[0];
 	}
 
 	private async runPackets(step: FlowStep, token: number) {
@@ -521,19 +564,18 @@ class FlowDiagramElement extends HTMLElement {
 	private movePacket(pk: FlowPacket, token: number): Promise<void> {
 		const found = this.findEdge(pk);
 		if (!found || !this.packetLayer) return Promise.resolve();
-		const { path, reverse } = found;
-		const g = el("g", { class: `fd-packet tone-${pk.tone ?? "accent"}` }, this.packetLayer);
+		const { path } = found;
+		const g = el("g", { class: `fd-packet tone-${pk.tone ?? (found.edge.kind === "rollback" ? "err" : "accent")}` }, this.packetLayer);
 		el("circle", { r: 7, class: "fd-packet-glow" }, g);
 		el("circle", { r: 4.5, class: "fd-packet-core" }, g);
-		let text: SVGTextElement | null = null;
 		if (pk.label) {
-			text = el("text", { x: 0, y: -12, class: "fd-packet-label", "text-anchor": "middle" }, g);
-			text.textContent = pk.label;
+			const t = el("text", { x: 0, y: -13, class: "fd-packet-label", "text-anchor": "middle" }, g);
+			t.textContent = pk.label;
 		}
 		path.classList.add("is-hot");
 		const total = path.getTotalLength();
 		const place = (t: number) => {
-			const p = path.getPointAtLength(reverse ? total * (1 - t) : total * t);
+			const p = path.getPointAtLength(total * t);
 			g.setAttribute("transform", `translate(${p.x},${p.y})`);
 		};
 
@@ -542,12 +584,13 @@ class FlowDiagramElement extends HTMLElement {
 			return new Promise((resolve) => {
 				window.setTimeout(() => {
 					g.remove();
+					path.classList.remove("is-hot");
 					resolve();
 				}, 650);
 			});
 		}
 
-		const duration = Math.max(700, Math.min(1500, total * 4.2));
+		const duration = Math.max(750, Math.min(1600, total * 4));
 		return new Promise((resolve) => {
 			const t0 = performance.now();
 			const frame = (now: number) => {

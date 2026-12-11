@@ -660,31 +660,74 @@
   margin-inline: auto;
   overflow: visible;
 }
+.fd {
+  --edge-idle: color-mix(in srgb, var(--text-secondary) 62%, transparent);
+  --edge-muted: color-mix(in srgb, var(--text-secondary) 42%, transparent);
+}
 .fd-edge {
   fill: none;
-  stroke: color-mix(in srgb, var(--text-secondary) 55%, transparent);
-  stroke-width: 1.5;
-  transition: stroke .25s, stroke-width .25s;
+  stroke: var(--edge-idle);
+  stroke-width: 1.6;
+  stroke-linejoin: round;
+  stroke-linecap: round;
+  transition: stroke .25s, stroke-width .25s, opacity .25s;
 }
-.fd-edge.is-dashed {
-  stroke-dasharray: 5 5;
+.fd-edge.kind-request {
+  stroke-width: 1.1;
+}
+.fd-edge.kind-return,
+.fd-edge.kind-control {
+  stroke: var(--edge-muted);
+  stroke-dasharray: 5 4;
+  stroke-linecap: butt;
+}
+.fd-edge.kind-rollback {
+  stroke: color-mix(in srgb, var(--err) 55%, transparent);
+  stroke-dasharray: 5 4;
+  stroke-linecap: butt;
 }
 .fd-edge.is-lit {
-  stroke: color-mix(in srgb, var(--accent) 65%, transparent);
+  stroke: var(--accent);
+}
+.fd-edge.is-lit.is-err {
+  stroke: var(--err);
 }
 .fd-edge.is-hot {
-  stroke: var(--accent);
   stroke-width: 2.4;
 }
-.fd-arrowhead {
-  fill: color-mix(in srgb, var(--text-secondary) 70%, transparent);
+.fd-edge.kind-request.is-hot {
+  stroke-width: 1.8;
 }
-.fd-edge-label {
+.fd-arrowhead.is-idle {
+  fill: var(--edge-idle);
+}
+.fd-arrowhead.is-active {
+  fill: var(--accent);
+}
+.fd-arrowhead.is-err {
+  fill: var(--err);
+}
+.fd-pill {
+  fill: var(--surface);
+  stroke: color-mix(in srgb, var(--border) 80%, transparent);
+  stroke-width: 1;
+}
+.fd-edge-label text {
   font: 10.5px var(--font-mono);
   fill: var(--text-secondary);
-  paint-order: stroke;
-  stroke: var(--surface);
-  stroke-width: 4px;
+}
+.fd-edge-label.kind-return text,
+.fd-edge-label.kind-control text {
+  font-style: italic;
+}
+.fd-edge-label.kind-rollback text {
+  fill: var(--err);
+}
+.fd-edge-label.is-lit .fd-pill {
+  stroke: var(--accent);
+}
+.fd-edge-label.is-lit text {
+  fill: var(--text);
 }
 .fd-node {
   cursor: pointer;
