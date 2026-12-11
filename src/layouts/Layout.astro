@@ -8,9 +8,15 @@ interface Props {
 	title: string;
 	description: string;
 	lang: Lang;
+	/** Emit ES/EN hreflang alternates (home pages). The Spanish-only blog turns this off. */
+	alternates?: boolean;
+	/** Open Graph type: "website" (default) or "article" for blog posts. */
+	ogType?: "website" | "article";
+	/** Optional public/ path or absolute URL for the social card image. */
+	image?: string;
 }
 
-const { title, description, lang } = Astro.props;
+const { title, description, lang, alternates: withAlternates = true, ogType = "website", image } = Astro.props;
 
 // Absolute alternate URLs built via the i18n helper so they respect both the
 // configured `base` and the locale routing (works for root and subpath builds).
@@ -24,7 +30,9 @@ const alternates = {
 const canonicalURL = new URL(Astro.url.pathname, Astro.site).href;
 // `import.meta.env.BASE_URL` is the configured base (e.g. "/" or "/portfolio/"),
 // so the OG image resolves under the base on both deploy targets.
-const ogImage = new URL(import.meta.env.BASE_URL + "me.webp", Astro.site).href;
+const ogImage = image
+	? new URL(/^https?:/.test(image) ? image : import.meta.env.BASE_URL + image.replace(/^\//, ""), Astro.site).href
+	: new URL(import.meta.env.BASE_URL + "me.webp", Astro.site).href;
 
 const ogLocale = lang === "es" ? "es_ES" : "en_US";
 const ogLocaleAlternate = lang === "es" ? "en_US" : "es_ES";
@@ -73,14 +81,20 @@ const personSchema = {
 
 		{/* Canonical + hreflang */}
 		<link rel="canonical" href={canonicalURL} />
-		<link rel="alternate" hreflang="es" href={alternates.es} />
-		<link rel="alternate" hreflang="en" href={alternates.en} />
-		<link rel="alternate" hreflang="x-default" href={alternates.es} />
+		{
+			withAlternates && (
+				<>
+					<link rel="alternate" hreflang="es" href={alternates.es} />
+					<link rel="alternate" hreflang="en" href={alternates.en} />
+					<link rel="alternate" hreflang="x-default" href={alternates.es} />
+				</>
+			)
+		}
 
 		<title>{title}</title>
 
 		{/* Open Graph */}
-		<meta property="og:type" content="website" />
+		<meta property="og:type" content={ogType} />
 		<meta property="og:url" content={canonicalURL} />
 		<meta property="og:title" content={title} />
 		<meta property="og:description" content={description} />
@@ -88,7 +102,7 @@ const personSchema = {
 		<meta property="og:image:alt" content={basics.name} />
 		<meta property="og:site_name" content={basics.name} />
 		<meta property="og:locale" content={ogLocale} />
-		<meta property="og:locale:alternate" content={ogLocaleAlternate} />
+		{withAlternates && <meta property="og:locale:alternate" content={ogLocaleAlternate} />}
 
 		{/* Twitter Card */}
 		<meta name="twitter:card" content="summary_large_image" />
@@ -118,6 +132,7 @@ const personSchema = {
 				}
 			})();
 		</script>
+		<slot name="head" />
 	</head>
 	<body>
 		<a class="skip-link no-print" href="#main-content">

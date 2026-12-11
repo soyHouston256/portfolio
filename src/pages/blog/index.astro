@@ -1,0 +1,129 @@
+---
+import BlogLayout from "@/layouts/BlogLayout.astro";
+import { getPosts, readingTime, formatDate, isoDate, blogUrl } from "@/lib/blog";
+
+const posts = await getPosts();
+const tags = [...new Set(posts.flatMap((p) => p.data.tags))].sort((a, b) => a.localeCompare(b, "es"));
+const series = [...new Set(posts.map((p) => p.data.series).filter(Boolean))] as string[];
+const seriesCount = (s: string) => posts.filter((p) => p.data.series === s).length;
+---
+
+<BlogLayout
+	title="Blog — Houston / SoyHouston.com"
+	description="Notas de ingeniería: MLOps, backend y proyectos de la Maestría en Ciencia de Datos e IA de UTEC, con diagramas interactivos."
+>
+	<section class="blog-hero" aria-labelledby="blog-title">
+		<div class="eyebrow"><span class="tiny-cross" aria-hidden="true">✳</span> ❯ ls -la blog/</div>
+		<h1 id="blog-title">Blog<span>Notas de ingeniería<span class="period">.</span></span></h1>
+		<p class="blog-lead">
+			Proyectos explicados de punta a punta: qué construí, cómo se mueve cada pieza (con diagramas
+			que puedes reproducir paso a paso), qué salió mal y qué haría distinto.
+		</p>
+	</section>
+
+	{
+		series.length > 0 && (
+			<section class="blog-series section-block" aria-labelledby="series-title">
+				<div class="eyebrow" id="series-title">01 / SERIES</div>
+				<ul class="series-list">
+					{series.map((s) => (
+						<li>
+							<span class="series-name">{s}</span>
+							<span class="series-count font-mono">
+								{seriesCount(s)} {seriesCount(s) === 1 ? "entrada" : "entradas"}
+							</span>
+						</li>
+					))}
+				</ul>
+			</section>
+		)
+	}
+
+	<section class="section-block" aria-labelledby="posts-title">
+		<div class="projects-heading">
+			<div>
+				<div class="eyebrow">02 / ENTRADAS</div>
+				<h2 id="posts-title">git log --oneline blog/</h2>
+			</div>
+		</div>
+
+		{
+			tags.length > 0 && (
+				<div class="tag-filter" role="group" aria-label="Filtrar por etiqueta">
+					<button type="button" class="tag-chip" data-tag="" aria-pressed="true">
+						todas
+					</button>
+					{tags.map((t) => (
+						<button type="button" class="tag-chip" data-tag={t} aria-pressed="false">
+							#{t}
+						</button>
+					))}
+				</div>
+			)
+		}
+
+		<ul class="post-grid">
+			{
+				posts.map((post) => (
+					<li class="post-card" data-tags={post.data.tags.join("|")}>
+						<article>
+							{post.data.cover && (
+								<img
+									class="post-cover"
+									src={/^https?:/.test(post.data.cover) ? post.data.cover : import.meta.env.BASE_URL + post.data.cover.replace(/^\//, "")}
+									alt={post.data.coverAlt ?? ""}
+									loading="lazy"
+								/>
+							)}
+							<p class="post-meta font-mono">
+								<time datetime={isoDate(post.data.date)}>{formatDate(post.data.date)}</time>
+								<span aria-hidden="true">·</span>
+								<span>{readingTime(post)} min de lectura</span>
+							</p>
+							{post.data.series && (
+								<p class="post-series font-mono">
+									<span aria-hidden="true">◇</span> Serie: {post.data.series}
+									{post.data.seriesOrder && <> · #{post.data.seriesOrder}</>}
+								</p>
+							)}
+							<h3>
+								<a href={blogUrl(post.slug)} class="post-link">
+									{post.data.title}
+								</a>
+							</h3>
+							<p class="post-desc">{post.data.description}</p>
+							<ul class="project-tags" aria-label="Etiquetas">
+								{post.data.tags.map((t) => (
+									<li>#{t}</li>
+								))}
+							</ul>
+							<span class="post-read" aria-hidden="true">
+								leer entrada ↗
+							</span>
+						</article>
+					</li>
+				))
+			}
+		</ul>
+		<p class="post-empty font-mono" hidden data-empty>No hay entradas con esa etiqueta todavía.</p>
+	</section>
+</BlogLayout>
+
+<script>
+	const chips = [...document.querySelectorAll<HTMLButtonElement>(".tag-chip")];
+	const cards = [...document.querySelectorAll<HTMLElement>(".post-card")];
+	const empty = document.querySelector<HTMLElement>("[data-empty]");
+	chips.forEach((chip) =>
+		chip.addEventListener("click", () => {
+			const tag = chip.dataset.tag ?? "";
+			chips.forEach((c) => c.setAttribute("aria-pressed", c === chip ? "true" : "false"));
+			let shown = 0;
+			cards.forEach((card) => {
+				const ok = !tag || (card.dataset.tags ?? "").split("|").includes(tag);
+				card.hidden = !ok;
+				if (ok) shown++;
+			});
+			if (empty) empty.hidden = shown > 0;
+		}),
+	);
+</script>

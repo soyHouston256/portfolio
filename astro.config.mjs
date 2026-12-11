@@ -1,5 +1,8 @@
 import { defineConfig } from 'astro/config';
 import sitemap from '@astrojs/sitemap';
+import mdx from '@astrojs/mdx';
+import remarkMermaid from './src/plugins/remark-mermaid.mjs';
+import remarkCallouts from './src/plugins/remark-callouts.mjs';
 
 // Normalize the base so `import.meta.env.BASE_URL` always ends with a slash.
 // This makes string-concatenated public/ asset paths
@@ -22,5 +25,14 @@ export default defineConfig({
       prefixDefaultLocale: false,
     },
   },
-  integrations: [sitemap()],
+  markdown: {
+    // Blog: ```mermaid fences are drawn client-side; `> [!TIP]` blocks become callouts.
+    remarkPlugins: [remarkMermaid, remarkCallouts],
+    // Dual Shiki themes: global.css switches to the dark palette under [data-theme=dark].
+    shikiConfig: {
+      themes: { light: 'github-light', dark: 'github-dark-dimmed' },
+      wrap: false,
+    },
+  },
+  integrations: [sitemap(), mdx()],
 });

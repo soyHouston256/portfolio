@@ -1,0 +1,44 @@
+---
+import type { Lang } from "@/i18n/ui";
+import { getUI } from "@/i18n/ui";
+import LanguageSwitcher from "./LanguageSwitcher.astro";
+import ThemeToggle from "./ThemeToggle.astro";
+
+interface Props {
+	lang: Lang;
+	/** Which page renders the header: on "home" section links are in-page anchors. */
+	page?: "home" | "blog";
+	/** The blog is Spanish-only for now, so it hides the ES/EN switcher. */
+	showLang?: boolean;
+}
+
+const { lang, page = "home", showLang = true } = Astro.props;
+const ui = getUI(lang);
+const es = lang === "es";
+const base = import.meta.env.BASE_URL;
+const home = base + (es ? "" : "en/");
+const anchor = (id: string) => (page === "home" ? `#${id}` : `${home}#${id}`);
+// Spanish-only blog: the English nav links to the Spanish blog.
+const blogHref = base + "blog/";
+---
+
+<header class="site-header wrap">
+	<a class="wordmark" href={home} aria-label="SoyHouston — Houston"
+		><span class="brand-symbol" aria-hidden="true">&gt;_</span> SoyHouston<span class="brand-dot"
+			>.com</span
+		></a
+	>
+	<nav class="main-nav" aria-label={es ? "Navegación principal" : "Main navigation"}>
+		<a href={anchor("projects")}>{ui.sections.projects}</a>
+		<a
+			href={blogHref}
+			hreflang={es ? undefined : "es"}
+			aria-current={page === "blog" ? "page" : undefined}>Blog</a
+		>
+		<a href={anchor("contact")}>{es ? "Contacto" : "Contact"}</a>
+	</nav>
+	<div class="preferences">
+		{showLang && <LanguageSwitcher lang={lang} />}
+		<ThemeToggle lang={lang} />
+	</div>
+</header>

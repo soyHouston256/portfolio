@@ -1,0 +1,58 @@
+---
+# ─────────────────────────────────────────────────────────────────────────────
+# PLANTILLA DE ENTRADA (este archivo NO se publica: empieza con "_").
+#
+# Para escribir una entrada nueva:
+#   1. Copia este archivo a src/content/blog/<slug>.mdx (o .md si no usas componentes).
+#      El nombre del archivo es la URL: /blog/<slug>/
+#   2. Completa el frontmatter. `astro check` valida el esquema (src/content/config.ts).
+#   3. `npm run dev` y abre http://localhost:4321/blog/
+#   4. Antes del PR: `npm run build` sin errores.
+#
+# Reglas de contenido: nada de IDs de cuenta, ARNs, endpoints, IPs, secretos ni
+# datos personales. Diagramas de patrones, no capturas de consola.
+# ─────────────────────────────────────────────────────────────────────────────
+title: "Título de la entrada"
+description: "Una o dos frases: aparece en la tarjeta del índice y en las redes."
+date: 2027-01-15
+tags: ["mlops", "aws"]
+series: "Maestría UTEC"   # opcional; agrupa entradas en el índice
+seriesOrder: 2            # opcional; posición dentro de la serie
+# cover: "/blog/mi-portada.webp"   # opcional; archivo en public/blog/
+# coverAlt: "Descripción de la portada"
+# readingTime: 10         # opcional; si no está, se estima (~200 palabras/min)
+draft: true               # true = solo visible en `npm run dev`
+---
+
+{/* Solo en .mdx: componentes interactivos */}
+import FlowDiagram from "@/components/blog/flow/FlowDiagram.astro";
+import { prFlow } from "@/components/blog/diagrams/mlops-bank-attrition";
+
+## Secciones con ## (alimentan la tabla de contenido)
+
+Texto normal con **negritas**, `código` y [enlaces](https://example.com).
+
+### Subsecciones con ###
+
+> [!TIP] Título opcional
+> Callout de consejo. Tipos: TIP (Consejo), LEARN (Aprendizaje), WARNING (Advertencia),
+> NOTE (Nota), IMPORTANT (Importante).
+
+```python
+# Código con resaltado (tema claro/oscuro automático)
+def hola():
+    return "mundo"
+```
+
+| Columna | Valor |
+|---|---:|
+| Tablas | GFM |
+
+```mermaid
+flowchart LR
+  a[Mermaid] --> b[se dibuja como SVG] --> c[con el tema del sitio]
+```
+
+{/* Diagrama animado: define un FlowSpec en src/components/blog/diagrams/<tema>.ts
+    (tipos en src/components/blog/flow/types.ts) e impórtalo aquí. */}
+<FlowDiagram spec={prFlow} />
