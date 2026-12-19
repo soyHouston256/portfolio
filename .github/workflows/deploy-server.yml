@@ -28,6 +28,8 @@ jobs:
         run: |
           set -euo pipefail
           cd /opt/n8n/portfolio
+          # version.txt y la etiqueta OCI de la imagen llevan el commit desplegado
+          export VCS_REF="$(git rev-parse HEAD)"
           docker compose up -d --build
 
       - name: Smoke test
