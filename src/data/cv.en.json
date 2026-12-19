@@ -354,7 +354,7 @@
         "Learning",
         "Interactive challenges"
       ],
-      "url": "https://algorithm.maxflow.ink"
+      "url": "https://algorithm.soyhouston.com"
     },
     {
       "name": "Memory Cards",
@@ -366,7 +366,7 @@
         "Web game",
         "Memory"
       ],
-      "url": "https://memory-cards.maxflow.ink"
+      "url": "https://memory-cards.soyhouston.com"
     },
     {
       "name": "Chankas",
@@ -440,7 +440,7 @@
       "endDate": "",
       "description": "SUNAT Wrapped is a tool that analyzes your yearly spending from your SUNAT receipts. It processes everything in the browser to show a year-in-review summary, spending profiles and an estimate of your tax refund.",
       "highlights": [],
-      "url": "https://sunat.maxflow.ink",
+      "url": "https://sunat.soyhouston.com",
       "github": "https://github.com/soyHouston256/sunat"
     }
   ]

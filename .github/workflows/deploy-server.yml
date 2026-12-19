@@ -34,8 +34,8 @@ jobs:
         run: |
           set -euo pipefail
           for i in $(seq 1 20); do
-            code=$(curl -s -o /dev/null -w '%{http_code}' https://maxflow.ink/ || true)
-            echo "intento $i: https://maxflow.ink/ -> HTTP $code"
+            code=$(curl -s -o /dev/null -w '%{http_code}' https://soyhouston.com/ || true)
+            echo "intento $i: https://soyhouston.com/ -> HTTP $code"
             [ "$code" = "200" ] && exit 0
             sleep 3
           done
