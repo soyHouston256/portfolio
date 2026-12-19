@@ -1,6 +1,9 @@
 services:
   portfolio:
-    build: .
+    build:
+      context: .
+      args:
+        VCS_REF: ${VCS_REF:-unknown}
     container_name: portfolio
     restart: unless-stopped
     networks:
