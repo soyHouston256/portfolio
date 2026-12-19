@@ -354,7 +354,7 @@
         "Aprendizaje",
         "Retos interactivos"
       ],
-      "url": "https://algorithm.maxflow.ink"
+      "url": "https://algorithm.soyhouston.com"
     },
     {
       "name": "Memory Cards",
@@ -366,7 +366,7 @@
         "Juego web",
         "Memoria"
       ],
-      "url": "https://memory-cards.maxflow.ink"
+      "url": "https://memory-cards.soyhouston.com"
     },
     {
       "name": "Chankas",
@@ -440,7 +440,7 @@
       "endDate": "",
       "description": "SUNAT Wrapped es una herramienta que analiza tus gastos anuales a partir de tus boletas de la SUNAT. Procesa todo en el navegador para mostrar un resumen del año, perfiles de gasto y una estimación de la devolución de impuestos.",
       "highlights": [],
-      "url": "https://sunat.maxflow.ink",
+      "url": "https://sunat.soyhouston.com",
       "github": "https://github.com/soyHouston256/sunat"
     }
   ]
